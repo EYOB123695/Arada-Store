@@ -50,7 +50,16 @@ If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compos
 | `npm run lint` | yes | yes |
 | `npm run typecheck` | yes | yes |
 | `npm run build` | yes | yes |
+| `npm run test:e2e` | yes, needs PostgreSQL and a build of both apps | |
 | `npm test` | | yes, needs PostgreSQL (the `db` service has a test database) |
+
+## Design
+
+The look comes from the Arada quarter in Addis Ababa: a painted shop sign, product photos as shop windows, and a tibeb (woven dress border) strip.
+
+- **Colours** are named after things in the city and live in `src/app/globals.css`: eucalyptus green, adey (Meskel daisy) yellow, berbere red for warnings, basalt for text.
+- **Type** is Archivo. Headings use its wide setting, like sign lettering. Amharic uses Noto Sans Ethiopic.
+- Both light and dark mode are checked by the browser tests with an accessibility scanner.
 
 ## API
 
