@@ -1,15 +1,14 @@
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
 import { withTransaction } from "../src/db/pool.js";
 import { startJobs } from "../src/jobs/scheduler.js";
+import { moveOrder } from "../src/orders/state.js";
 import { expireOrders } from "../src/stock/expire-orders.js";
-import { sellStock } from "../src/stock/stock.js";
-import { contact, createShopper, createTestPool, resetDatabase, testConfig } from "./helpers.js";
+import { contact, createShopper, createTestApp, createTestPool, resetDatabase, testConfig } from "./helpers.js";
 
 // 20 connections, so many transactions really run at the same time.
 const pool = createTestPool(20);
-const app = createApp({ pool, config: testConfig });
+const { app, payments } = createTestApp(pool);
 // One open port for all requests. Otherwise every request would start a server of its own.
 const server = app.listen(0);
 const api = request(server);
@@ -115,9 +114,9 @@ describe("holding", () => {
   it("gives late orders' pieces back once, also when two servers run the job", async () => {
     await setStock("mustard-armchair", 10);
     for (const { cookie } of await shoppers(6)) await order(cookie, [{ slug: "mustard-armchair", quantity: 1 }]);
-    expect(await expireOrders(pool)).toBe(0);
+    expect(await expireOrders(pool, payments)).toBe(0);
     await makeLate();
-    const done = await Promise.all([expireOrders(pool), expireOrders(pool)]);
+    const done = await Promise.all([expireOrders(pool, payments), expireOrders(pool, payments)]);
     expect(done[0] + done[1]).toBe(6);
     expect(await stockOf("mustard-armchair")).toEqual({ stock: 10, reserved: 0 });
     const { rows } = await pool.query("SELECT DISTINCT status, stock_state FROM orders");
@@ -131,7 +130,7 @@ describe("holding", () => {
     expect((await order(first!.cookie, line)).status).toBe(201);
     expect((await order(second!.cookie, line)).status).toBe(409);
     await makeLate();
-    await expireOrders(pool);
+    await expireOrders(pool, payments);
     expect((await order(second!.cookie, line)).status).toBe(201);
   });
 
@@ -141,10 +140,10 @@ describe("holding", () => {
     await makeLate();
     await withTransaction(pool, async (tx) => {
       await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR UPDATE", [body.id]);
-      expect(await expireOrders(pool)).toBe(0);
-      await sellStock(tx, body.id);
+      expect(await expireOrders(pool, payments)).toBe(0);
+      await moveOrder(tx, body.id, "paid");
     });
-    expect(await expireOrders(pool)).toBe(0);
+    expect(await expireOrders(pool, payments)).toBe(0);
     expect(await stockOf("mustard-armchair")).toEqual({ stock: 3, reserved: 0 });
   });
 

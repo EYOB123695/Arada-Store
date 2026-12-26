@@ -1,0 +1,59 @@
+import type { Db } from "../db/pool.js";
+import { holdStock, releaseStock, sellStock } from "../stock/stock.js";
+
+export type OrderStatus = "pending_payment" | "payment_failed" | "expired" | "paid" | "needs_refund" | "refunded";
+
+/** Every allowed step. Anything that is not listed here cannot happen. */
+const allowed: Record<OrderStatus, readonly OrderStatus[]> = {
+  pending_payment: ["paid", "payment_failed", "expired", "needs_refund"],
+  // Trying again, or a payment that arrives after we gave up on it.
+  payment_failed: ["pending_payment", "paid", "needs_refund"],
+  expired: ["paid", "needs_refund"],
+  paid: ["refunded"],
+  needs_refund: ["refunded"],
+  refunded: [],
+};
+
+export const canMove = (from: OrderStatus, to: OrderStatus): boolean => allowed[from].includes(to);
+
+/** Reads an order's status and keeps others from changing it until the transaction ends. */
+export async function lockOrder(tx: Db, orderId: string): Promise<OrderStatus> {
+  const { rows } = await tx.query<{ status: OrderStatus }>("SELECT status FROM orders WHERE id = $1 FOR UPDATE", [orderId]);
+  if (!rows[0]) throw new Error(`Order ${orderId} does not exist`);
+  return rows[0].status;
+}
+
+/**
+ * The only place that changes an order's status. It moves the stock along in the same transaction.
+ * Returns false, and changes nothing, when the step needs stock that is no longer there.
+ */
+export async function moveOrder(tx: Db, orderId: string, to: OrderStatus, holdMinutes = 0): Promise<boolean> {
+  const from = await lockOrder(tx, orderId);
+  if (!canMove(from, to)) throw new Error(`Order ${orderId} cannot go from ${from} to ${to}`);
+  const holdsStock = from === "pending_payment";
+
+  if (to === "paid") {
+    if (!holdsStock && !(await holdStock(tx, orderId))) return false;
+    await sellStock(tx, orderId);
+    await save(tx, orderId, to, "sold");
+  } else if (to === "pending_payment") {
+    if (!(await holdStock(tx, orderId))) return false;
+    await save(tx, orderId, to, "held", holdMinutes);
+  } else if (holdsStock) {
+    await releaseStock(tx, orderId);
+    await save(tx, orderId, to, "released");
+  } else {
+    await save(tx, orderId, to);
+  }
+  return true;
+}
+
+/** Status and stock state change in one statement, because the database refuses an unpaid order without stock. */
+async function save(tx: Db, orderId: string, status: OrderStatus, stockState?: string, holdMinutes?: number): Promise<void> {
+  await tx.query(
+    `UPDATE orders SET status = $2, stock_state = coalesce($3, stock_state), updated_at = now(),
+            expires_at = coalesce(now() + make_interval(mins => 1) * $4, expires_at)
+      WHERE id = $1`,
+    [orderId, status, stockState, holdMinutes],
+  );
+}

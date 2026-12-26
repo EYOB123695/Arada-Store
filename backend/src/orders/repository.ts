@@ -4,8 +4,7 @@ import { withTransaction } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
 import { holdStock } from "../stock/stock.js";
 import { priceItems, type PricedItem, type RequestedItem } from "./pricing.js";
-
-export type OrderStatus = "pending_payment" | "paid" | "expired" | "needs_refund";
+import type { OrderStatus } from "./state.js";
 
 export interface Order {
   id: string;

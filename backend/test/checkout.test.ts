@@ -2,15 +2,16 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
 import { createFakeChapa, type FakeChapa } from "../src/dev/fake-chapa.js";
 import { fromBirr, toBirr } from "../src/payments/chapa.js";
+import type { PaymentService } from "../src/payments/service.js";
 import { expireOrders } from "../src/stock/expire-orders.js";
-import { contact, createTestPool, resetDatabase, testConfig } from "./helpers.js";
+import { contact, createTestApp, createTestPool, resetDatabase, testConfig } from "./helpers.js";
 
 const pool = createTestPool();
 let fake: FakeChapa;
 let fakeServer: Server;
+let payments: PaymentService;
 let api: ReturnType<typeof request>;
 let cookie: string;
 let honey: { id: number; priceMinor: number };
@@ -24,7 +25,9 @@ beforeAll(async () => {
     const server = fake.app.listen(0, () => resolve(server));
   });
   const baseUrl = `http://127.0.0.1:${(fakeServer.address() as AddressInfo).port}/v1`;
-  api = request(createApp({ pool, config: { ...testConfig, CHAPA_BASE_URL: baseUrl } }));
+  const created = createTestApp(pool, { CHAPA_BASE_URL: baseUrl });
+  payments = created.payments;
+  api = request(created.app);
 });
 afterAll(async () => {
   fakeServer.close();
@@ -198,7 +201,9 @@ describe("paying", () => {
     const { body: created } = await order(key()).expect(201);
     const { body: payment } = await start(created.id);
     Object.assign(fake.payments.get(txRef(payment.checkoutUrl))!, change, { status: "success" });
-    expect((await check(created.id)).body.status).toBe("pending_payment");
+    expect((await check(created.id)).body.status).toBe("needs_refund");
+    const { rows } = await pool.query("SELECT status FROM payments");
+    expect(rows).toEqual([{ status: "refund_due" }]);
   });
 
   it("survives Chapa being down and lets the shopper try again", async () => {
@@ -226,7 +231,7 @@ describe("money that arrives late", () => {
     const { body: created } = await order(key()).expect(201);
     const { body: payment } = await post(`/api/orders/${created.id}/payment`);
     await pool.query("UPDATE orders SET expires_at = now() - interval '1 second'");
-    await expireOrders(pool);
+    await expireOrders(pool, payments);
     fake.payments.get(payment.checkoutUrl.split("/pay/")[1])!.status = "success";
     return created.id as string;
   }

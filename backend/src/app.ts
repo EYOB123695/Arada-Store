@@ -9,23 +9,24 @@ import type { Pool } from "./db/pool.js";
 import { healthRoutes } from "./health/routes.js";
 import { errorHandler, unknownRoute } from "./http/errors.js";
 import { cartRoutes, orderRoutes } from "./orders/routes.js";
-import { ChapaClient } from "./payments/chapa.js";
-import { PaymentService } from "./payments/service.js";
+import type { PaymentService } from "./payments/service.js";
+import { webhookRoutes } from "./payments/webhook.js";
 
 export interface AppDependencies {
   pool: Pool;
-  config: Pick<Config, "WEB_ORIGIN" | "COOKIE_SECURE" | "TRUST_PROXY_HOPS" | "HOLD_MINUTES" | "CHAPA_BASE_URL" | "CHAPA_SECRET_KEY">;
+  payments: PaymentService;
+  config: Pick<Config, "WEB_ORIGIN" | "COOKIE_SECURE" | "TRUST_PROXY_HOPS" | "HOLD_MINUTES" | "CHAPA_WEBHOOK_SECRET">;
 }
 
 /** Builds the app without opening a port, so tests can use it directly. */
-export function createApp({ pool, config }: AppDependencies): Express {
+export function createApp({ pool, payments, config }: AppDependencies): Express {
   const app = express();
   const cookie = new SessionCookie(config.COOKIE_SECURE);
-  const chapa = new ChapaClient({ baseUrl: config.CHAPA_BASE_URL, secretKey: config.CHAPA_SECRET_KEY });
-  const payments = new PaymentService(pool, chapa, config.WEB_ORIGIN);
   // Decides which X-Forwarded-For entry is the real visitor. Too high a number would let visitors invent an address.
   app.set("trust proxy", config.TRUST_PROXY_HOPS);
   app.use(helmet());
+  // Before the JSON parser, because the signature needs the untouched bytes. It has no cookie, so no origin check.
+  app.use("/api/payments/chapa/webhook", webhookRoutes(pool, payments, config.CHAPA_WEBHOOK_SECRET));
   app.use(express.json({ limit: "100kb" }));
 
   app.use("/api/health", healthRoutes(pool));

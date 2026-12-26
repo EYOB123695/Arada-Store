@@ -27,6 +27,7 @@ services:
       # The practice payment service below. No money moves.
       CHAPA_BASE_URL: http://payments:4200/v1
       CHAPA_SECRET_KEY: CHASECK_TEST-local-fake
+      CHAPA_WEBHOOK_SECRET: local-webhook-secret
     depends_on:
       db: { condition: service_healthy }
 
@@ -48,6 +49,8 @@ services:
     command: node dist/dev/fake-chapa-server.js
     environment:
       CHAPA_SECRET_KEY: CHASECK_TEST-local-fake
+      CHAPA_WEBHOOK_SECRET: local-webhook-secret
+      FAKE_CHAPA_WEBHOOK_URL: http://api:4000/api/payments/chapa/webhook
       FAKE_CHAPA_PUBLIC_URL: http://localhost:${PAYMENTS_PORT:-4200}
     ports: ["127.0.0.1:${PAYMENTS_PORT:-4200}:4200"]
 

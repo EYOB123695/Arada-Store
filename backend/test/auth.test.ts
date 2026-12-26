@@ -1,14 +1,13 @@
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
 import { requireUser, SessionCookie } from "../src/auth/middleware.js";
 import { visitorKey } from "../src/auth/rate-limit.js";
 import { errorHandler } from "../src/http/errors.js";
-import { createTestPool, resetDatabase, testConfig } from "./helpers.js";
+import { createTestApp, createTestPool, resetDatabase, testConfig } from "./helpers.js";
 
 const pool = createTestPool();
-const api = request(createApp({ pool, config: testConfig }));
+const api = request(createTestApp(pool).app);
 const origin = testConfig.WEB_ORIGIN;
 const selam = { name: "Selam", email: "selam@example.com", password: "three blue buses" };
 

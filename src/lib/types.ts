@@ -49,7 +49,7 @@ export interface Quote {
   totalMinor: number;
 }
 
-export type OrderStatus = "pending_payment" | "paid" | "expired" | "needs_refund";
+export type OrderStatus = "pending_payment" | "payment_failed" | "expired" | "paid" | "needs_refund" | "refunded";
 
 export interface Order {
   id: string;

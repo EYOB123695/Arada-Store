@@ -1,13 +1,12 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
 import { migrate } from "../src/db/migrate.js";
 import { createPool } from "../src/db/pool.js";
 import { seed } from "../src/db/seed.js";
-import { createTestPool, resetDatabase, testConfig } from "./helpers.js";
+import { createTestApp, createTestPool, resetDatabase } from "./helpers.js";
 
 const pool = createTestPool();
-const api = request(createApp({ pool, config: testConfig }));
+const api = request(createTestApp(pool).app);
 
 beforeAll(() => resetDatabase(pool));
 afterAll(() => pool.end());
@@ -88,7 +87,7 @@ describe("health", () => {
 
   it("reports 503 when the database is down, while staying alive and hiding the cause", async () => {
     const brokenPool = createPool("postgres://nobody:nothing@127.0.0.1:1/none");
-    const broken = request(createApp({ pool: brokenPool, config: testConfig }));
+    const broken = request(createTestApp(brokenPool).app);
     await broken.get("/api/health").expect(503);
     await broken.get("/api/health/live").expect(200);
     const { body } = await broken.get("/api/products").expect(500);
