@@ -23,7 +23,7 @@ export interface Quote {
 export async function priceItems(db: Db, requested: RequestedItem[]): Promise<Quote> {
   const { rows } = await db.query<Omit<PricedItem, "quantity" | "problem"> & { isActive: boolean }>(
     `SELECT id AS "productId", slug, name, image_url AS "imageUrl", price_minor AS "unitPriceMinor",
-            stock AS available, is_active AS "isActive"
+            stock - reserved AS available, is_active AS "isActive"
        FROM products WHERE id = ANY($1::int[])`,
     [requested.map(({ productId }) => productId)],
   );

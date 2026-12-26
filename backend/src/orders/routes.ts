@@ -48,7 +48,7 @@ export function cartRoutes(pool: Pool): Router {
   return router;
 }
 
-export function orderRoutes(pool: Pool, cookie: SessionCookie, payments: PaymentService): Router {
+export function orderRoutes(pool: Pool, cookie: SessionCookie, payments: PaymentService, holdMinutes: number): Router {
   const router = Router();
   router.use(requireUser(pool, cookie));
 
@@ -57,7 +57,7 @@ export function orderRoutes(pool: Pool, cookie: SessionCookie, payments: Payment
     const key = validate(idempotencyKey, req.headers)["idempotency-key"];
     const input = validate(newOrder, req.body);
     await enforceLimits(pool, res, [{ key: `order:${user.id}`, max: 30, seconds: 10 * 60 }]);
-    const { order, created } = await createOrder(pool, user.id, key, input);
+    const { order, created } = await createOrder(pool, user.id, key, input, holdMinutes);
     res.status(created ? 201 : 200).json(order);
   });
 

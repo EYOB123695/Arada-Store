@@ -113,7 +113,7 @@ describe("database", () => {
   });
 
   it("refuses negative stock and zero prices", async () => {
-    await expect(pool.query("UPDATE products SET stock = -1")).rejects.toThrow(/stock_check/);
+    await expect(pool.query("UPDATE products SET stock = -1")).rejects.toThrow(/products_(stock|reserved)_check/);
     await expect(pool.query("UPDATE products SET price_minor = 0")).rejects.toThrow(/price_minor_check/);
   });
 });

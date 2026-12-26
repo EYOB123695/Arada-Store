@@ -32,7 +32,7 @@ const PRODUCT_COLUMNS = `
   p.id, p.slug, p.name, p.description,
   p.price_minor AS "priceMinor", 'ETB' AS currency,
   p.image_url AS "imageUrl", p.image_alt AS "imageAlt",
-  p.stock AS available,
+  p.stock - p.reserved AS available,
   json_build_object('slug', c.slug, 'name', c.name) AS category`;
 
 // Column names cannot be query parameters, so the caller's choice picks from this fixed list.

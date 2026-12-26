@@ -64,7 +64,7 @@ If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compos
 The look comes from the Arada quarter in Addis Ababa: a painted shop sign, product photos as shop windows, and a tibeb (woven dress border) strip.
 
 - **Colours** are named after things in the city and live in `src/app/globals.css`: eucalyptus green, adey (Meskel daisy) yellow, berbere red for warnings, basalt for text.
-- **Type** is Archivo. Headings use its wide setting, like sign lettering. Amharic uses Noto Sans Ethiopic.
+- **Type** is Archivo. Headings use its wide setting, like sign lettering. The sign uses Noto Sans Ethiopic. Other Amharic text uses the phone or computer font.
 - Both light and dark mode are checked by the browser tests with an accessibility scanner.
 
 ## Accounts
@@ -75,6 +75,12 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
   ```bash
   npm run user:role -- you@example.com admin
   ```
+
+## Stock
+
+- `stock` is what we own, `reserved` is what unpaid orders hold. A shopper sees `stock - reserved`.
+- An order holds its pieces for 30 minutes (`HOLD_MINUTES`). A job in the API then gives them back.
+- `backend/test/stock.test.ts` lets 100 buyers race for the last piece on a real PostgreSQL. Exactly one wins.
 
 ## Payments
 

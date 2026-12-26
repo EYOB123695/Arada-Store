@@ -49,7 +49,7 @@ export interface Quote {
   totalMinor: number;
 }
 
-export type OrderStatus = "pending_payment" | "paid";
+export type OrderStatus = "pending_payment" | "paid" | "expired" | "needs_refund";
 
 export interface Order {
   id: string;
@@ -60,4 +60,6 @@ export interface Order {
   contact: { name: string; phone: string; subCity: string; addressLine: string };
   items: { productId: number; slug: string; name: string; imageUrl: string; unitPriceMinor: number; quantity: number }[];
   createdAt: string;
+  /** Until when the stock is held for an unpaid order. */
+  expiresAt: string | null;
 }

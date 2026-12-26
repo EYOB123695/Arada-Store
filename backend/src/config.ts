@@ -17,6 +17,8 @@ const schema = z.object({
    * Next.js must add the real address, or visitors can invent one and dodge the per-visitor limits.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
+  /** How long unpaid orders keep their stock. */
+  HOLD_MINUTES: z.coerce.number().positive().default(30),
   CHAPA_BASE_URL: z.url({ protocol: /^https?$/ }).default("https://api.chapa.co/v1"),
   CHAPA_SECRET_KEY: z.string().min(16),
 });

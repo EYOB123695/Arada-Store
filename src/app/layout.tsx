@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
-import { Archivo, Noto_Sans_Ethiopic } from "next/font/google";
+import localFont from "next/font/local";
 import SiteFooter from "@/components/SiteFooter";
 import SiteHeader from "@/components/SiteHeader";
 import { ThemeProvider } from "@/ThemeProvider";
 import "./globals.css";
 
-const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
-const ethiopic = Noto_Sans_Ethiopic({ variable: "--font-noto-ethiopic", subsets: ["ethiopic"], weight: ["400", "900"] });
+// Fonts come from files, so a build never depends on Google's servers.
+const archivo = localFont({
+  src: "../../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2",
+  variable: "--font-archivo",
+  weight: "100 900",
+  declarations: [{ prop: "font-stretch", value: "62% 125%" }],
+});
+const ethiopic = localFont({ src: "../fonts/arada-wordmark.woff2", variable: "--font-noto-ethiopic", weight: "900" });
 
 export const metadata: Metadata = {
   title: { default: "Arada Store", template: "%s | Arada Store" },

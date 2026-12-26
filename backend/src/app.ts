@@ -14,7 +14,7 @@ import { PaymentService } from "./payments/service.js";
 
 export interface AppDependencies {
   pool: Pool;
-  config: Pick<Config, "WEB_ORIGIN" | "COOKIE_SECURE" | "TRUST_PROXY_HOPS" | "CHAPA_BASE_URL" | "CHAPA_SECRET_KEY">;
+  config: Pick<Config, "WEB_ORIGIN" | "COOKIE_SECURE" | "TRUST_PROXY_HOPS" | "HOLD_MINUTES" | "CHAPA_BASE_URL" | "CHAPA_SECRET_KEY">;
 }
 
 /** Builds the app without opening a port, so tests can use it directly. */
@@ -32,7 +32,7 @@ export function createApp({ pool, config }: AppDependencies): Express {
   app.use("/api", sameOriginOnly(config.WEB_ORIGIN));
   app.use("/api/auth", authRoutes(pool, cookie));
   app.use("/api/cart", cartRoutes(pool));
-  app.use("/api/orders", orderRoutes(pool, cookie, payments));
+  app.use("/api/orders", orderRoutes(pool, cookie, payments, config.HOLD_MINUTES));
   app.use("/api", catalogueRoutes(pool));
 
   app.use(unknownRoute);
