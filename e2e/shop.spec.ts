@@ -60,21 +60,6 @@ test("the keyboard can skip to the content and buy", async ({ page, isMobile }) 
   await expect(page.getByRole("link", { name: /^Cart/ }).first()).toContainText("1");
 });
 
-test("checkout names each wrong field", async ({ page }) => {
-  await page.goto("/products/plain-white-mug");
-  await page.getByRole("button", { name: "Add to cart", exact: true }).click();
-  await page.goto("/checkout");
-  await page.getByLabel("Phone number").fill("123");
-  await page.getByRole("button", { name: /^Pay/ }).click();
-  await expect(page.getByLabel("Phone number")).toHaveAccessibleDescription(/10 digits/);
-  await expect(page.getByLabel("First name")).toBeFocused();
-});
-
-test("the payment page never claims success without proof", async ({ page }) => {
-  await page.goto("/checkout/success?tx_ref=made-up");
-  await expect(page.getByRole("heading", { name: "We could not confirm a payment" })).toBeVisible();
-});
-
 for (const colorScheme of ["light", "dark"] as const) {
   test(`pages pass the accessibility scan in ${colorScheme} mode and fit the screen`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });

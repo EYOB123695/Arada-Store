@@ -17,12 +17,13 @@ export class ApiProblem extends Error {
 const OFFLINE = "The shop did not answer. Check your connection and try again.";
 
 /** Calls our API from the browser. The session cookie goes along by itself. */
-export async function callApi<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
+export async function callApi<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
-      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiProblem(0, "offline", OFFLINE);

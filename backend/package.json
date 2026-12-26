@@ -17,7 +17,8 @@
     "db:migrate": "tsx --env-file-if-exists=.env src/cli/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/cli/seed.ts",
     "db:setup": "npm run db:migrate && npm run db:seed",
-    "user:role": "tsx --env-file-if-exists=.env src/cli/set-role.ts"
+    "user:role": "tsx --env-file-if-exists=.env src/cli/set-role.ts",
+    "dev:payments": "tsx --env-file-if-exists=.env src/dev/fake-chapa-server.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
