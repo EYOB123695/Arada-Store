@@ -3,14 +3,8 @@ import HeroBanner from "@/components/HeroBanner";
 import CategoryBar from "@/components/categoryBar";
 import ProductGrid from "@/components/ProductGrid";
 import Footer from "@/components/Footer";
-import AuthGuard from "@/components/auth/AuthGuard";
 
-import {
-  getProducts,
-  getCategories,
-  searchProducts,
-  getProductsByCategory,
-} from "@/lib/platzi-products";
+import { getCategories, getProducts } from "@/lib/catalogue";
 
 interface HomePageProps {
   searchParams: Promise<{
@@ -21,36 +15,22 @@ interface HomePageProps {
 
 export default async function HomePage({searchParams}: HomePageProps) {
 
-   const params = await searchParams ;
-   const search = params?.search || "" ;
-   const category =params?.category || "" ; 
-   const categoryId = category ? parseInt(category, 10) : null ; 
+  const { search = "", category = "" } = await searchParams;
+  const [categories, products] = await Promise.all([
+    getCategories(),
+    getProducts({ search: search.trim(), category }),
+  ]);
 
-   // fetch categories list 
-   const categoriesPromise = getCategories();
-   // Fetch products based on search query or category selection
-  let productsPromise;
-  if (search.trim()) {
-    productsPromise = searchProducts(search.trim());
-  } else if (categoryId) {
-    productsPromise = getProductsByCategory(categoryId);
-  } else {
-    productsPromise = getProducts(20);
-  }
-
-  const [categories, products] = await Promise.all([categoriesPromise, productsPromise]);
-
-     return (
+  return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white transition-colors">
-      <AuthGuard />
       <Navbar />
       <main className="flex-1">
         <HeroBanner />
         <CategoryBar
           categories={categories}
-          selectedCategoryId={categoryId}
+          selectedSlug={category || null}
         />
-        <ProductGrid products={products} />
+        <ProductGrid products={products.items} />
       </main>
       <Footer />
     </div>

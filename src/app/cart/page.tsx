@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMoney } from "@/lib/money";
 import { useCartStore } from "@/store/useCartStore";
 import Link from "next/link";
 import { Trash2, Plus, Minus, ArrowLeft, ShoppingBag } from "lucide-react";
@@ -62,7 +63,7 @@ export default function CartPage() {
 
                   <div className="flex-1">
                     <h3 className="font-semibold text-gray-900 dark:text-white text-sm md:text-base line-clamp-1">{item.name}</h3>
-                    <p className="text-xs text-gray-400 dark:text-gray-500">${item.price.toFixed(2)} each</p>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">{formatMoney(item.priceMinor)} each</p>
                   </div>
 
                   {/* Quantity Controls (+ / -) */}
@@ -84,7 +85,7 @@ export default function CartPage() {
 
                   {/* Item Subtotal */}
                   <p className="font-bold text-gray-900 dark:text-white text-sm md:text-base w-20 text-right">
-                    ${(item.price * item.quantity).toFixed(2)}
+                    {formatMoney(item.priceMinor * item.quantity)}
                   </p>
 
                   {/* Remove Button */}
@@ -102,7 +103,7 @@ export default function CartPage() {
             <div className="border-t border-gray-100 dark:border-gray-800 pt-6 flex flex-col sm:flex-row justify-between items-center gap-4">
               <div>
                 <span className="text-xs text-gray-400 dark:text-gray-500 font-medium uppercase tracking-wider">Total Amount</span>
-                <p className="text-3xl font-extrabold text-indigo-600">${getTotalPrice().toFixed(2)}</p>
+                <p className="text-3xl font-extrabold text-indigo-600">{formatMoney(getTotalPrice())}</p>
               </div>
               <Link href="/checkout" className="w-full sm:w-auto">
                 <Button className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-8 rounded-full shadow-md">

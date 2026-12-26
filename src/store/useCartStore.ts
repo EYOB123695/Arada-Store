@@ -4,7 +4,8 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 export interface CartItem {
   id: string;
   name: string;
-  price: number;
+  /** Price in santim when the item was added. */
+  priceMinor: number;
   image: string;
   quantity: number;
 }
@@ -80,13 +81,14 @@ export const useCartStore = create<CartStore>()(
       // Computed helper: Total price of all items
       getTotalPrice: () => {
         return get().items.reduce(
-          (total, item) => total + item.price * item.quantity,
+          (total, item) => total + item.priceMinor * item.quantity,
           0
         );
       },
     }),
     {
-      name: 'arada-cart-storage',
+      // New name: carts saved with demo products and dollar prices must not come back.
+      name: 'arada-cart-v2',
       storage: createJSONStorage(() => localStorage),
     }
   )

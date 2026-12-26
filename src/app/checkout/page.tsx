@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatMoney } from "@/lib/money";
 import { useCartStore } from "@/store/useCartStore";
 import Link from "next/link";
 import { ArrowLeft, CreditCard, ShieldCheck, Loader2 } from "lucide-react";
@@ -36,7 +37,7 @@ export default function CheckoutPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
-          amount: getTotalPrice(),
+          amount: getTotalPrice() / 100, // Chapa expects birr
           currency: "ETB",
         }),
       });
@@ -200,7 +201,7 @@ export default function CheckoutPage() {
                   ) : (
                     <>
                       <CreditCard className="h-4 w-4" />
-                      Pay ETB {getTotalPrice().toFixed(2)} with Chapa
+                      Pay {formatMoney(getTotalPrice())} with Chapa
                     </>
                   )}
                 </Button>
@@ -226,7 +227,7 @@ export default function CheckoutPage() {
                     <span className="font-semibold text-xs text-gray-500">{item.quantity}x</span>
                     <span className="line-clamp-1 max-w-[120px]">{item.name}</span>
                   </div>
-                  <span className="font-medium">ETB {(item.price * item.quantity).toFixed(2)}</span>
+                  <span className="font-medium">{formatMoney(item.priceMinor * item.quantity)}</span>
                 </div>
               ))}
             </div>
@@ -234,7 +235,7 @@ export default function CheckoutPage() {
             <div className="border-t border-gray-100 dark:border-gray-800 pt-3 space-y-2 text-sm">
               <div className="flex justify-between font-bold text-base text-indigo-600">
                 <span>Total Amount</span>
-                <span>ETB {getTotalPrice().toFixed(2)}</span>
+                <span>{formatMoney(getTotalPrice())}</span>
               </div>
             </div>
           </div>
