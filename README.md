@@ -61,6 +61,15 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 - **Type** is Archivo. Headings use its wide setting, like sign lettering. Amharic uses Noto Sans Ethiopic.
 - Both light and dark mode are checked by the browser tests with an accessibility scanner.
 
+## Accounts
+
+- Passwords are hashed with Argon2id. Sessions are random tokens in an httpOnly cookie; the database keeps only their SHA-256.
+- To get an admin, register in the shop and then run this in `backend/`:
+
+  ```bash
+  npm run user:role -- you@example.com admin
+  ```
+
 ## API
 
 | Address | What it returns |
@@ -68,6 +77,9 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 | `GET /api/products?category=&search=&sort=&limit=&offset=` | A page of products and the total |
 | `GET /api/products/:slug` | One product |
 | `GET /api/categories` | Categories with product counts |
+| `POST /api/auth/register`, `/login`, `/logout` | Change who is signed in |
+| `GET /api/auth/session` | The current user or `null`; renews the cookie when due |
+| `GET /api/auth/me` | The current user, or 401 |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 

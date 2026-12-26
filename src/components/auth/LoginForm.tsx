@@ -10,7 +10,9 @@ import PasswordField from "@/components/auth/PasswordField";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
-import { platziLogin } from "@/lib/platzi-auth";
+import { ApiProblem, callApi } from "@/lib/browser-api";
+import type { User } from "@/lib/types";
+import { useSessionStore } from "@/store/useSessionStore";
 
 const schema = z.object({
   email: z.email("Enter an email address such as name@example.com."),
@@ -19,8 +21,9 @@ const schema = z.object({
 
 type LoginValues = z.infer<typeof schema>;
 
-export default function LoginForm() {
+export default function LoginForm({ next }: { next: string }) {
   const router = useRouter();
+  const setUser = useSessionStore((state) => state.setUser);
   const [error, setError] = useState<string | null>(null);
   const { register, handleSubmit, formState } = useForm<LoginValues>({ resolver: zodResolver(schema) });
   const { errors, isSubmitting } = formState;
@@ -28,13 +31,11 @@ export default function LoginForm() {
   async function signIn(values: LoginValues) {
     setError(null);
     try {
-      const tokens = await platziLogin(values);
-      localStorage.setItem("platzi_access_token", tokens.access_token);
-      localStorage.setItem("platzi_refresh_token", tokens.refresh_token);
-      window.dispatchEvent(new Event("arada-auth"));
-      router.push("/profile");
-    } catch {
-      setError("That email and password do not match an account. Check both and try again.");
+      setUser((await callApi<{ user: User }>("POST", "/auth/login", values)).user);
+      router.push(next);
+      router.refresh();
+    } catch (problem) {
+      setError(problem instanceof ApiProblem ? problem.message : "Signing in did not work. Try again.");
     }
   }
 
@@ -48,7 +49,7 @@ export default function LoginForm() {
       </Button>
       <p>
         New here?{" "}
-        <Link href="/register" className="font-semibold underline underline-offset-4">
+        <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold underline underline-offset-4">
           Create an account
         </Link>
       </p>

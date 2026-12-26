@@ -32,6 +32,7 @@ test("search finds products and explains an empty result", async ({ page }) => {
 
   await page.getByRole("searchbox", { name: "Search products" }).fill("qqqq");
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/search=qqqq/);
   await expect(page.getByText("Nothing here matches “qqqq”.")).toBeVisible();
   await page.getByRole("link", { name: "Show everything" }).click();
   await expect(page.getByRole("heading", { name: "Everything in the shop" })).toBeVisible();

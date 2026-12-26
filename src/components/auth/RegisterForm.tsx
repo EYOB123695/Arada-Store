@@ -10,7 +10,9 @@ import PasswordField from "@/components/auth/PasswordField";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
-import { platziRegister } from "@/lib/platzi-auth";
+import { ApiProblem, callApi } from "@/lib/browser-api";
+import type { User } from "@/lib/types";
+import { useSessionStore } from "@/store/useSessionStore";
 
 const schema = z.object({
   name: z.string().trim().min(2, "Enter your name."),
@@ -20,19 +22,27 @@ const schema = z.object({
 
 type RegisterValues = z.infer<typeof schema>;
 
-export default function RegisterForm() {
+export default function RegisterForm({ next }: { next: string }) {
   const router = useRouter();
+  const setUser = useSessionStore((state) => state.setUser);
   const [error, setError] = useState<string | null>(null);
-  const { register, handleSubmit, formState } = useForm<RegisterValues>({ resolver: zodResolver(schema) });
+  const { register, handleSubmit, formState, setError: setFieldError } = useForm<RegisterValues>({ resolver: zodResolver(schema) });
   const { errors, isSubmitting } = formState;
 
   async function createAccount(values: RegisterValues) {
     setError(null);
     try {
-      await platziRegister(values);
-      router.push("/login");
-    } catch {
-      setError("The account was not created. This email may already have one, so try signing in.");
+      setUser((await callApi<{ user: User }>("POST", "/auth/register", values)).user);
+      router.push(next);
+      router.refresh();
+    } catch (problem) {
+      if (problem instanceof ApiProblem && problem.code === "validation_failed") {
+        for (const { field, message } of problem.details as { field: keyof RegisterValues; message: string }[]) {
+          setFieldError(field, { message });
+        }
+      } else {
+        setError(problem instanceof ApiProblem ? problem.message : "The account was not created. Try again.");
+      }
     }
   }
 
@@ -53,7 +63,7 @@ export default function RegisterForm() {
       </Button>
       <p>
         Already have an account?{" "}
-        <Link href="/login" className="font-semibold underline underline-offset-4">
+        <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-semibold underline underline-offset-4">
           Sign in
         </Link>
       </p>
