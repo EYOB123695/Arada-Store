@@ -24,7 +24,12 @@ function keyFor(request: string): string {
   return key;
 }
 
-export const forgetCheckoutAttempt = () => sessionStorage.removeItem(STORAGE_KEY);
+/** Returns false when there was nothing to forget, for example when an old order is opened again. */
+export function forgetCheckoutAttempt(): boolean {
+  const existed = sessionStorage.getItem(STORAGE_KEY) !== null;
+  sessionStorage.removeItem(STORAGE_KEY);
+  return existed;
+}
 
 export function placeOrder(request: CheckoutRequest): Promise<Order> {
   return callApi<Order>("POST", "/orders", request, { "Idempotency-Key": keyFor(JSON.stringify(request)) });

@@ -1,5 +1,6 @@
 import express, { type Express } from "express";
 import helmet from "helmet";
+import { adminRoutes } from "./admin/routes.js";
 import { sameOriginOnly } from "./auth/csrf.js";
 import { SessionCookie } from "./auth/middleware.js";
 import { authRoutes } from "./auth/routes.js";
@@ -34,6 +35,7 @@ export function createApp({ pool, payments, config }: AppDependencies): Express 
   app.use("/api/auth", authRoutes(pool, cookie));
   app.use("/api/cart", cartRoutes(pool));
   app.use("/api/orders", orderRoutes(pool, cookie, payments, config.HOLD_MINUTES));
+  app.use("/api/admin", adminRoutes(pool, cookie, payments));
   app.use("/api", catalogueRoutes(pool));
 
   app.use(unknownRoute);

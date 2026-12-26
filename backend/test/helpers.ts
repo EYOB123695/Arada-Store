@@ -11,7 +11,7 @@ export const testConfig = { WEB_ORIGIN: "http://shop.test", COOKIE_SECURE: true,
 export const createTestPool = (size = 10): Pool => createPool(testDatabaseUrl, size);
 
 export async function resetDatabase(pool: Pool): Promise<void> {
-  await pool.query("TRUNCATE payment_messages, orders, products, categories, users, sessions, rate_limits RESTART IDENTITY CASCADE");
+  await pool.query("TRUNCATE stock_changes, payment_messages, orders, products, categories, users, sessions, rate_limits RESTART IDENTITY CASCADE");
   await seed(pool);
 }
 

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { User } from "../auth/sessions.js";
 import type { Config } from "../config.js";
 import { withTransaction, type Db, type Pool } from "../db/pool.js";
-import { ApiError } from "../http/errors.js";
+import { ApiError, notFound } from "../http/errors.js";
 import type { Order } from "../orders/repository.js";
 import { canMove, lockOrder, moveOrder, type OrderStatus } from "../orders/state.js";
 import { ChapaClient, ChapaError, type PaymentReport } from "./chapa.js";
@@ -72,7 +72,7 @@ export class PaymentService {
       // Locking the order means only one request at a time can decide.
       const status = await lockOrder(tx, orderId);
       if (status === "payment_failed") {
-        const held = await moveOrder(tx, orderId, "pending_payment", this.options.holdMinutes);
+        const held = await moveOrder(tx, orderId, "pending_payment", { holdMinutes: this.options.holdMinutes });
         if (!held) throw new ApiError(409, "items_unavailable", "Something in this order was sold in the meantime. Please order again from your cart.");
       } else if (status !== "pending_payment") {
         throw new ApiError(409, "not_payable", "This order cannot be paid any more.");
@@ -190,12 +190,7 @@ export class PaymentService {
     }
 
     if (report.state === "refunded") {
-      if (known === "refunded") return false;
-      await this.savePayment(tx, payment.id, "refunded");
-      // After a double payment only one of the two is refunded, and the order stays paid.
-      if (orderStatus === "needs_refund" || (orderStatus === "paid" && known === "succeeded")) {
-        await moveOrder(tx, payment.orderId, "refunded");
-      }
+      if (known !== "refunded") await this.recordRefund(tx, payment, known, orderStatus);
       return false;
     }
 
@@ -209,6 +204,33 @@ export class PaymentService {
     const accepted = await this.acceptMoney(tx, payment.orderId, orderStatus);
     await this.savePayment(tx, payment.id, accepted ? "succeeded" : "refund_due", report.reference);
     return false;
+  }
+
+  /** For a refund that a person made in the Chapa dashboard. Returns the id of the order. */
+  markRefunded(paymentId: string, actorId: number): Promise<string> {
+    return withTransaction(this.pool, async (tx) => {
+      const found = await tx.query<{ orderId: string }>(`SELECT order_id AS "orderId" FROM payments WHERE id = $1`, [paymentId]);
+      const orderId = found.rows[0]?.orderId;
+      if (!orderId) throw notFound("Payment");
+      const orderStatus = await lockOrder(tx, orderId);
+      // Read again now that nobody else can change it.
+      const { rows } = await tx.query<{ status: PaymentStatus }>("SELECT status FROM payments WHERE id = $1", [paymentId]);
+      const known = rows[0]!.status;
+      if (known === "refunded") return orderId;
+      if (known !== "refund_due" && known !== "succeeded") {
+        throw new ApiError(409, "nothing_to_refund", "No money arrived with this payment, so there is nothing to refund.");
+      }
+      await this.recordRefund(tx, { id: paymentId, orderId }, known, orderStatus, actorId);
+      return orderId;
+    });
+  }
+
+  private async recordRefund(tx: Db, payment: Pick<Payment, "id" | "orderId">, known: PaymentStatus, orderStatus: OrderStatus, actorId?: number) {
+    await this.savePayment(tx, payment.id, "refunded");
+    // After a double payment only the extra one goes back, and the order goes on as normal.
+    const { rowCount: stillOwed } = await tx.query("SELECT 1 FROM payments WHERE order_id = $1 AND status = 'refund_due' LIMIT 1", [payment.orderId]);
+    const isOver = known === "succeeded" || (orderStatus === "needs_refund" && !stillOwed);
+    if (isOver && canMove(orderStatus, "refunded")) await moveOrder(tx, payment.orderId, "refunded", { actorId });
   }
 
   /** Returns false when the money must go back. */

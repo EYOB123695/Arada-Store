@@ -1,7 +1,7 @@
 import type { Db } from "../db/pool.js";
 import { holdStock, releaseStock, sellStock } from "../stock/stock.js";
 
-export type OrderStatus = "pending_payment" | "payment_failed" | "expired" | "paid" | "needs_refund" | "refunded";
+export type OrderStatus = "pending_payment" | "payment_failed" | "expired" | "paid" | "packed" | "shipped" | "delivered" | "needs_refund" | "refunded";
 
 /** Every allowed step. Anything that is not listed here cannot happen. */
 const allowed: Record<OrderStatus, readonly OrderStatus[]> = {
@@ -9,7 +9,10 @@ const allowed: Record<OrderStatus, readonly OrderStatus[]> = {
   // Trying again, or a payment that arrives after we gave up on it.
   payment_failed: ["pending_payment", "paid", "needs_refund"],
   expired: ["paid", "needs_refund"],
-  paid: ["refunded"],
+  paid: ["packed", "refunded"],
+  packed: ["shipped", "refunded"],
+  shipped: ["delivered", "refunded"],
+  delivered: ["refunded"],
   needs_refund: ["refunded"],
   refunded: [],
 };
@@ -23,11 +26,19 @@ export async function lockOrder(tx: Db, orderId: string): Promise<OrderStatus> {
   return rows[0].status;
 }
 
+export interface MoveOptions {
+  /** How long the stock is held when an order waits for a new payment. */
+  holdMinutes?: number;
+  /** The person who did it. Left out when the shop itself did it. */
+  actorId?: number | undefined;
+  note?: string | undefined;
+}
+
 /**
- * The only place that changes an order's status. It moves the stock along in the same transaction.
+ * The only place that changes an order's status. It moves the stock and writes the history in the same transaction.
  * Returns false, and changes nothing, when the step needs stock that is no longer there.
  */
-export async function moveOrder(tx: Db, orderId: string, to: OrderStatus, holdMinutes = 0): Promise<boolean> {
+export async function moveOrder(tx: Db, orderId: string, to: OrderStatus, options: MoveOptions = {}): Promise<boolean> {
   const from = await lockOrder(tx, orderId);
   if (!canMove(from, to)) throw new Error(`Order ${orderId} cannot go from ${from} to ${to}`);
   const holdsStock = from === "pending_payment";
@@ -38,13 +49,14 @@ export async function moveOrder(tx: Db, orderId: string, to: OrderStatus, holdMi
     await save(tx, orderId, to, "sold");
   } else if (to === "pending_payment") {
     if (!(await holdStock(tx, orderId))) return false;
-    await save(tx, orderId, to, "held", holdMinutes);
+    await save(tx, orderId, to, "held", options.holdMinutes);
   } else if (holdsStock) {
     await releaseStock(tx, orderId);
     await save(tx, orderId, to, "released");
   } else {
     await save(tx, orderId, to);
   }
+  await addEvent(tx, orderId, to, options);
   return true;
 }
 
@@ -56,4 +68,8 @@ async function save(tx: Db, orderId: string, status: OrderStatus, stockState?: s
       WHERE id = $1`,
     [orderId, status, stockState, holdMinutes],
   );
+}
+
+export async function addEvent(tx: Db, orderId: string, status: OrderStatus, { actorId, note }: MoveOptions = {}): Promise<void> {
+  await tx.query("INSERT INTO order_events (order_id, status, actor_id, note) VALUES ($1, $2, $3, $4)", [orderId, status, actorId, note]);
 }

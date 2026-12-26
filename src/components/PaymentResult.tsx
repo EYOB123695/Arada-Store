@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ApiProblem, callApi } from "@/lib/browser-api";
 import { forgetCheckoutAttempt, openPayment } from "@/lib/checkout";
 import { formatMoney } from "@/lib/money";
+import { formatTime, isBought } from "@/lib/orders";
 import type { Order } from "@/lib/types";
 import { useCartStore } from "@/store/useCartStore";
 
@@ -17,7 +18,7 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
   const [order, setOrder] = useState(initialOrder);
   const [checking, setChecking] = useState(initialOrder.status === "pending_payment");
   const [round, setRound] = useState(0);
-  const isPaid = order.status === "paid";
+  const isPaid = isBought(order.status);
   // A failed payment can be tried again, so that order is still the same purchase.
   const isOver = order.status !== "pending_payment" && order.status !== "payment_failed";
 
@@ -42,8 +43,9 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
 
   useEffect(() => {
     // The next checkout must start a new order instead of finding this one.
-    if (isOver) forgetCheckoutAttempt();
-    if (isPaid) useCartStore.getState().clearCart();
+    const justBought = isOver && forgetCheckoutAttempt();
+    // Opening the page of an old order must not empty a new cart.
+    if (justBought && isPaid) useCartStore.getState().clearCart();
   }, [isOver, isPaid]);
 
   return (
@@ -52,9 +54,14 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
         <MessagePage
           title="Payment received"
           actions={
-            <Button asChild>
-              <Link href="/#products">Keep shopping</Link>
-            </Button>
+            <>
+              <Button asChild>
+                <Link href={`/orders/${order.id}`}>Follow your order</Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/#products">Keep shopping</Link>
+              </Button>
+            </>
           }
         >
           <p>
@@ -106,9 +113,6 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
     </div>
   );
 }
-
-const formatTime = (iso: string) =>
-  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa" }).format(new Date(iso));
 
 function usePay(orderId: string) {
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
