@@ -64,6 +64,36 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile web up --build --detach --wait --wait-timeout 180 web
+      - name: Ask the running containers
+        run: |
+          curl --fail --silent --show-error http://localhost:3000/api/health
+          curl --fail --silent --show-error http://localhost:3000/ | grep --quiet "Arada Store"
+      - if: failure()
+        run: docker compose --profile web logs
+      - name: Check the rules for alerts
+        run: docker run --rm --volume "$PWD/monitoring:/monitoring:ro" --entrypoint promtool prom/prometheus:v3.1.0 check rules /monitoring/alerts.yml
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+      # A pretend AWS. No account is needed and nothing is created.
+      - run: terraform test
+
   browser:
     runs-on: ubuntu-latest
     services:

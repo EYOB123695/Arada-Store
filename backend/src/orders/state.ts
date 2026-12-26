@@ -1,4 +1,5 @@
 import type { Db } from "../db/pool.js";
+import { log } from "../observability/log.js";
 import { holdStock, releaseStock, sellStock } from "../stock/stock.js";
 
 export type OrderStatus = "pending_payment" | "payment_failed" | "expired" | "paid" | "packed" | "shipped" | "delivered" | "needs_refund" | "refunded";
@@ -57,6 +58,8 @@ export async function moveOrder(tx: Db, orderId: string, to: OrderStatus, option
     await save(tx, orderId, to);
   }
   await addEvent(tx, orderId, to, options);
+  // Written before the transaction is saved. If saving fails, an error line with the same request id follows.
+  log.info({ orderId, from, to }, "order moves");
   return true;
 }
 

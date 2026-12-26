@@ -5,6 +5,8 @@ const flag = z.enum(["true", "false"]).transform((value) => value === "true");
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
+  /** Where Prometheus reads the numbers. Keep this port closed to the internet. */
+  METRICS_PORT: z.coerce.number().int().positive().optional(),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().default(10),
   /** Optional. Without it nothing is cached and the shop still works. */

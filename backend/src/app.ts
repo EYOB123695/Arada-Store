@@ -10,6 +10,7 @@ import type { Config } from "./config.js";
 import type { Pool } from "./db/pool.js";
 import { healthRoutes } from "./health/routes.js";
 import { errorHandler, unknownRoute } from "./http/errors.js";
+import { observeRequests } from "./observability/requests.js";
 import { cartRoutes, orderRoutes } from "./orders/routes.js";
 import type { PaymentService } from "./payments/service.js";
 import { webhookRoutes } from "./payments/webhook.js";
@@ -27,6 +28,7 @@ export function createApp({ pool, cache, payments, config }: AppDependencies): E
   const cookie = new SessionCookie(config.COOKIE_SECURE);
   // Decides which X-Forwarded-For entry is the real visitor. Too high a number would let visitors invent an address.
   app.set("trust proxy", config.TRUST_PROXY_HOPS);
+  app.use(observeRequests);
   app.use(helmet());
   // Before the JSON parser, because the signature needs the untouched bytes. It has no cookie, so no origin check.
   app.use("/api/payments/chapa/webhook", webhookRoutes(pool, payments, config.CHAPA_WEBHOOK_SECRET));

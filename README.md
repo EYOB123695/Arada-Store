@@ -108,6 +108,19 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 - "Often bought together" is counted from paid orders of the last year. A job refreshes it every 10 minutes. Until a product has such orders, its page shows the same category instead.
 - Measurements, and how to repeat them: [`backend/bench/README.md`](backend/bench/README.md).
 
+## Logs, metrics and the dashboard
+
+- The API writes one line of JSON per request, with an id (`X-Request-Id`). The browser gets the same id, so a problem can be found in the logs. Bodies, e-mail addresses and search texts are never logged.
+- Numbers for Prometheus are on their own port (`METRICS_PORT`), which must stay closed to the internet.
+- The dashboard and seven alerts are in `monitoring/`. Start them, then open http://localhost:3001:
+
+```bash
+docker compose --profile monitoring up
+```
+
+- To run the web app in a container too, add `--profile web`.
+- Load test and results: [`load/README.md`](load/README.md). AWS setup and costs: [`infra/README.md`](infra/README.md).
+
 ## API
 
 | Address | What it returns |

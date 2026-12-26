@@ -1,4 +1,6 @@
 import { createClient } from "redis";
+import { log } from "../observability/log.js";
+import { cacheAnswers } from "../observability/metrics.js";
 
 /** Keeps answers that are asked for often. The shop must work, only slower, when there is no cache. */
 export interface Cache {
@@ -29,7 +31,7 @@ export function createRedisCache(url: string, prefix = "arada"): Cache {
   });
   let wasUp = true;
   redis.on("error", (error: Error) => {
-    if (wasUp) console.error(`Redis is away, answering from the database: ${error.message}`);
+    if (wasUp) log.error({ err: error }, "Redis is away, answering from the database");
     wasUp = false;
   });
   redis.on("ready", () => {
@@ -62,9 +64,13 @@ export function createRedisCache(url: string, prefix = "arada"): Cache {
     // removes them when their time is up. It is read before the database, so an answer that was loaded
     // just before a change is kept under the old version and never seen again.
     const version = await ask(async () => (await redis.get(versionKey)) ?? "0");
-    if (version === undefined) return load();
+    if (version === undefined) {
+      cacheAnswers.inc({ result: "away" });
+      return load();
+    }
     const key = `${prefix}:${version}:${name}`;
     const kept = await ask(() => redis.get(key));
+    cacheAnswers.inc({ result: kept ? "hit" : "miss" });
     if (kept) return JSON.parse(kept) as T;
     const value = await load();
     await ask(() => redis.set(key, JSON.stringify(value), { expiration: { type: "EX", value: seconds } }));
@@ -82,7 +88,7 @@ export function createRedisCache(url: string, prefix = "arada"): Cache {
     },
     async forgetAll() {
       const done = await ask(() => redis.incr(versionKey));
-      if (done === undefined) console.error("The cache could not be cleared. Old lists disappear when their time is up.");
+      if (done === undefined) log.error("The cache could not be cleared. Old lists disappear when their time is up.");
     },
     status: () => (redis.isReady ? "up" : "down"),
     close: () => Promise.resolve(redis.destroy()),
