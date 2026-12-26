@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import AddToCart from "@/components/AddToCart";
 import ProductGrid from "@/components/ProductGrid";
 import StockNote from "@/components/StockNote";
-import { getProduct, getProducts } from "@/lib/catalogue";
+import { getBoughtTogether, getProduct, getProducts } from "@/lib/catalogue";
 import { formatMoney } from "@/lib/money";
 import type { Product } from "@/lib/types";
 
@@ -40,19 +40,20 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
         </div>
       </article>
       <Suspense fallback={null}>
-        <SameShelf product={product} />
+        <Suggestions product={product} />
       </Suspense>
     </>
   );
 }
 
-async function SameShelf({ product }: { product: Product }) {
-  const { items } = await getProducts({ category: product.category.slug, limit: 5 });
-  const related = items.filter(({ id }) => id !== product.id).slice(0, 4);
+async function Suggestions({ product }: { product: Product }) {
+  const [together, { items }] = await Promise.all([getBoughtTogether(product.slug), getProducts({ category: product.category.slug, limit: 5 })]);
+  // A new product has no orders yet. Then its shelf is the best guess.
+  const related = together.length > 0 ? together : items.filter(({ id }) => id !== product.id).slice(0, 4);
   if (related.length === 0) return null;
   return (
     <section className="shell pt-16">
-      <h2 className="display mb-8 text-2xl md:text-3xl">On the same shelf</h2>
+      <h2 className="display mb-8 text-2xl md:text-3xl">{together.length > 0 ? "Often bought together" : "On the same shelf"}</h2>
       <ProductGrid products={related} />
     </section>
   );

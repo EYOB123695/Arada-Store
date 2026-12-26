@@ -38,6 +38,13 @@ test("search finds products and explains an empty result", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Everything in the shop" })).toBeVisible();
 });
 
+test("a search with a typo shows what was probably meant", async ({ page }) => {
+  await page.goto("/?search=lether+satchal");
+  await expect(page.getByText("These names are spelled almost the same.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "Buckled leather satchel" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Sort products" }).getByRole("link", { name: "Best match" })).toHaveAttribute("aria-current", "true");
+});
+
 test("unknown product gives a 404 page", async ({ page }) => {
   const response = await page.goto("/products/no-such-thing");
   expect(response?.status()).toBe(404);

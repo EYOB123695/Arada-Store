@@ -8,6 +8,8 @@ export const apiEnv = {
   PORT: String(API_PORT),
   WEB_ORIGIN: `http://localhost:${WEB_PORT}`,
   COOKIE_SECURE: "false",
+  // A Redis that is not running is fine too: then the API answers from the database.
+  REDIS_URL: process.env.E2E_REDIS_URL ?? "redis://localhost:6379/1",
   CHAPA_BASE_URL: `http://localhost:${PAYMENTS_PORT}/v1`,
   CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake",
   CHAPA_WEBHOOK_SECRET: "local-webhook-secret",
