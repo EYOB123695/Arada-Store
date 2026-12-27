@@ -1,5 +1,5 @@
 "use client" ; 
-import { Product } from "@/lib/platzi-products";
+import { Product } from "@/lib/types";
 import ProductCard from "@/components/ProductCard";
 import { PackageSearch } from "lucide-react";
 

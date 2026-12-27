@@ -1,81 +1,71 @@
-# 🛒 Arada Store - E-Commerce Web Application
+# Arada Store
 
-**Arada Store** is a modern, high-performance E-Commerce web application built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Zustand**. It features dynamic product browsing, category filtering, search functionality, real-time persistent shopping cart management, and interactive product detail views.
+An online shop for Addis Ababa: coffee, leather, clothing and home goods, priced in birr.
 
----
+| Part | Built with | Folder |
+| --- | --- | --- |
+| Shop | Next.js 16, React 19, Tailwind CSS 4 | `src/` |
+| API | Express 5, TypeScript, zod | `backend/` |
+| Database | PostgreSQL 16, plain SQL migrations | `backend/migrations/` |
 
-## 🚀 Features
+The browser talks to Next.js. Next.js talks to the API. Only the API talks to the database.
 
-- 🛍️ **Product Catalog & Real-Time Search**: Browse products, filter by dynamic categories, and search by keywords instantly.
-- 🛒 **Persistent Shopping Cart**: Global state management using **Zustand** with `persist` middleware (`localStorage`), preserving selected items, item quantities, and subtotal across sessions.
-- 🔐 **User Authentication**: Secure Login and Registration pages (`/login`, `/register`) with schema-validated forms powered by **React Hook Form** & **Zod**.
-- 💳 **Chapa Payment Gateway Integration**: Seamless checkout and payment processing powered by **Chapa** (supporting Telebirr, CBE Birr, and Card payments) with automated verification and transaction confirmation.
-- 🌗 **Dark Mode & Responsive UI**: Interactive theme switching (Light / Dark mode) with standard UI components styled via **Tailwind CSS v4** and **Lucide React**.
-- ⚡ **Next.js App Router & SSR**: Fast client-side navigation combined with optimized server-side rendering.
+## Run it on your computer
 
----
+You need Node.js 22 and Docker.
 
-##  Tech Stack
+1. Start the database and the API. This also creates the tables and adds the products.
 
-- **Framework**: [Next.js 16](https://nextjs.org/) (App Router)
-- **Language**: [TypeScript](https://www.typescriptlang.org/)
-- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
-- **Payment Gateway**: [Chapa Payment API](https://chapa.co/) (Telebirr, CBE Birr, Cards)
-- **State Management**: [Zustand](https://github.com/pmndrs/zustand)
-- **Form Validation**: [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/)
-- **Icons**: [Lucide React](https://lucide.dev/)
-
----
-
-##  Getting Started
-
-### Prerequisites
-
-Ensure you have **Node.js** (v18 or higher) installed on your system.
-
-### Installation & Execution
-
-1. Clone or navigate to the repository directory:
    ```bash
-   cd Arada-store
+   docker compose up --build -d
    ```
 
+2. Start the shop.
 
-2. Install dependencies:
    ```bash
+   cp .env.example .env.local
    npm install
-   ```
-
-3. Run the development server:
-   ```bash
    npm run dev
    ```
 
-4. Open [http://localhost:3000](http://localhost:3000) in your browser to view the application.
+3. Open http://localhost:3000.
 
----
+### Work on the API without rebuilding a container
 
-##  Project Structure
-
+```bash
+docker compose up -d db
+cd backend
+cp .env.example .env
+npm install
+npm run db:setup
+npm run dev
 ```
-Arada-store/
-├── src/
-│   ├── app/
-│   │   ├── (auth)/         # Authentication routes (login, register)
-│   │   ├── api/chapa/      # Chapa initialization & verification API endpoints
-│   │   ├── cart/           # Shopping cart page (/cart)
-│   │   ├── checkout/       # Chapa checkout form, success, & cancel pages
-│   │   ├── products/[id]/  # Product detail view page (/products/:id)
-│   │   ├── globals.css     # Global Tailwind CSS styles
-│   │   ├── layout.tsx      # Root layout
-│   │   └── page.tsx        # Homepage (Hero, Category bar, Product Grid)
-│   ├── components/
-│   │   ├── Navbar.tsx      # Top navigation with live cart count badge
-│   │   ├── Footer.tsx      # Application footer
-│   │   ├── ProductCard.tsx # Individual product display card with Add to Cart button
-│   │   └── ui/             # Reusable UI components (buttons, inputs)
-│   ├── lib/
-│   │   └── products.ts     # Product API / Data fetching utilities
-│   └── store/
-│       └── useCartStore.ts # Zustand persistent store for cart state
+
+If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compose up`, and change the `.env` files to match.
+
+## Checks
+
+| Command | In `/` | In `/backend` |
+| --- | --- | --- |
+| `npm run lint` | yes | yes |
+| `npm run typecheck` | yes | yes |
+| `npm run build` | yes | yes |
+| `npm test` | | yes, needs PostgreSQL (the `db` service has a test database) |
+
+## API
+
+| Address | What it returns |
+| --- | --- |
+| `GET /api/products?category=&search=&sort=&limit=&offset=` | A page of products and the total |
+| `GET /api/products/:slug` | One product |
+| `GET /api/categories` | Categories with product counts |
+| `GET /api/health` | 200 when the database answers, 503 when it does not |
+| `GET /api/health/live` | 200 while the process runs |
+
+Prices are whole numbers in santim (100 santim = 1 birr). Every error looks like this:
+
+```json
+{ "error": { "code": "validation_failed", "message": "Some fields are not valid.", "details": [{ "field": "limit", "message": "..." }] } }
 ```
+
+Photo sources are listed in `public/products/CREDITS.md`.

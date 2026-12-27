@@ -1,0 +1,42 @@
+# Local development only. The password below protects nothing but your own machine.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: arada
+      POSTGRES_PASSWORD: arada
+      POSTGRES_DB: arada
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      # Asking over TCP avoids a false "ready" from the temporary server that runs the init script.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "arada"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: ./backend
+    command: sh -c "node dist/cli/migrate.js && node dist/cli/seed.js"
+    environment: &api-env
+      DATABASE_URL: postgres://arada:arada@db:5432/arada
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    build: ./backend
+    environment:
+      <<: *api-env
+    ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:
