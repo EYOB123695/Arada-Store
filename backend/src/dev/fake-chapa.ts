@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import express, { type Express } from "express";
 
 /**
@@ -9,8 +9,10 @@ export interface FakePayment {
   amount: string;
   currency: string;
   returnUrl: string;
-  status: "pending" | "success" | "failed/cancelled";
+  status: "pending" | "success" | "failed/cancelled" | "refunded";
   reference: string;
+  /** The payment page was cancelled through the API. */
+  closed?: boolean;
 }
 
 export interface FakeChapa {
@@ -20,7 +22,14 @@ export interface FakeChapa {
   failWith: number | undefined;
 }
 
-export function createFakeChapa({ publicUrl, secretKey }: { publicUrl: string; secretKey: string }): FakeChapa {
+export interface FakeChapaOptions {
+  publicUrl: string;
+  secretKey: string;
+  /** Where to send messages about payments, like the webhook setting in the dashboard. */
+  webhook?: { url: string; secret: string };
+}
+
+export function createFakeChapa({ publicUrl, secretKey, webhook }: FakeChapaOptions): FakeChapa {
   const app = express();
   const payments = new Map<string, FakePayment>();
   const fake: FakeChapa = { app, payments, failWith: undefined };
@@ -58,9 +67,17 @@ export function createFakeChapa({ publicUrl, secretKey }: { publicUrl: string; s
     });
   });
 
+  app.put("/v1/transaction/cancel/:txRef", (req, res) => {
+    const payment = payments.get(req.params.txRef);
+    if (!payment || payment.status === "success") return void res.status(400).json(failed("Only active transactions can be cancelled"));
+    payment.closed = true;
+    res.json({ message: "Transaction cancelled", status: "success", data: null });
+  });
+
   app.get("/pay/:txRef", (req, res) => {
     const payment = payments.get(req.params.txRef);
     if (!payment) return void res.status(404).send("Unknown payment");
+    if (payment.closed) return void res.status(410).send("This payment page is closed.");
     res.send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
       <title>Practice payment page</title>
       <style>body{font:18px system-ui;max-width:32rem;margin:15vh auto;padding:0 1rem}button{font:inherit;padding:.8rem 1.4rem;margin:0 .5rem .5rem 0}</style>
@@ -71,11 +88,28 @@ export function createFakeChapa({ publicUrl, secretKey }: { publicUrl: string; s
   app.post("/pay/:txRef", express.urlencoded({ extended: false }), (req, res) => {
     const payment = payments.get(req.params.txRef);
     if (!payment) return void res.status(404).send("Unknown payment");
-    if (payment.status === "pending") {
+    if (payment.status === "pending" && !payment.closed) {
       payment.status = (req.body as { result?: string }).result === "success" ? "success" : "failed/cancelled";
     }
+    if (webhook) void sendMessage(webhook, webhookBody(req.params.txRef, payment));
     res.redirect(303, payment.returnUrl);
   });
 
   return fake;
+}
+
+/** The message Chapa sends when a payment changes, in its documented shape. */
+export function webhookBody(txRef: string, { amount, currency, status, reference }: FakePayment): string {
+  return JSON.stringify({ event: `charge.${status}`, currency, amount, charge: "0.00", status, mode: "test", reference, type: "API", tx_ref: txRef });
+}
+
+export function signatureHeaders(body: string, secret: string): Record<string, string> {
+  const sign = (text: string) => createHmac("sha256", secret).update(text).digest("hex");
+  return { "chapa-signature": sign(secret), "x-chapa-signature": sign(body) };
+}
+
+async function sendMessage({ url, secret }: { url: string; secret: string }, body: string): Promise<void> {
+  await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...signatureHeaders(body, secret) }, body }).catch(
+    (error: Error) => console.error(`Webhook was not delivered: ${error.message}`),
+  );
 }

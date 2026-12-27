@@ -21,13 +21,13 @@ export default defineConfig({
       command: "node test/reset-e2e-database.mjs && node dist/cli/migrate.js && node dist/cli/seed.js && node dist/server.js",
       cwd: "backend",
       url: `http://localhost:${API_PORT}/api/health`,
-      env: { DATABASE_URL: databaseUrl, PORT: String(API_PORT), WEB_ORIGIN: `http://localhost:${WEB_PORT}`, COOKIE_SECURE: "false", CHAPA_BASE_URL: `http://localhost:${PAYMENTS_PORT}/v1`, CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake" },
+      env: { DATABASE_URL: databaseUrl, PORT: String(API_PORT), WEB_ORIGIN: `http://localhost:${WEB_PORT}`, COOKIE_SECURE: "false", CHAPA_BASE_URL: `http://localhost:${PAYMENTS_PORT}/v1`, CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake", CHAPA_WEBHOOK_SECRET: "local-webhook-secret" },
     },
     {
       command: "node dist/dev/fake-chapa-server.js",
       cwd: "backend",
       port: PAYMENTS_PORT,
-      env: { FAKE_CHAPA_PORT: String(PAYMENTS_PORT), CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake" },
+      env: { FAKE_CHAPA_WEBHOOK_URL: `http://localhost:${API_PORT}/api/payments/chapa/webhook`, FAKE_CHAPA_PORT: String(PAYMENTS_PORT), CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake" },
     },
     {
       command: `npx next start -p ${WEB_PORT}`,

@@ -1,7 +1,8 @@
 import type { Db } from "../db/pool.js";
 
 /**
- * All functions here must run inside a transaction that already holds the order row.
+ * Moves the pieces of an order. Only orders/state.ts and the creation of an order call these functions.
+ * They must run inside a transaction that already holds the order row.
  * Everyone takes locks in the same order, first the order and then products by rising id,
  * so two transactions can never wait for each other in a circle (deadlock).
  */
@@ -21,23 +22,20 @@ export async function holdStock(tx: Db, orderId: string): Promise<boolean> {
        FROM order_items i WHERE i.order_id = $1 AND p.id = i.product_id`,
     [orderId],
   );
-  await tx.query("UPDATE orders SET stock_state = 'held', updated_at = now() WHERE id = $1", [orderId]);
   return true;
 }
 
-/** Puts promised pieces back on the shelf and gives the order its new status. */
-export async function releaseStock(tx: Db, orderId: string, status: "expired"): Promise<void> {
+/** Puts promised pieces back on the shelf. */
+export async function releaseStock(tx: Db, orderId: string): Promise<void> {
   await lockProducts(tx, orderId);
   await tx.query(
     `UPDATE products p SET reserved = p.reserved - i.quantity
        FROM order_items i WHERE i.order_id = $1 AND p.id = i.product_id`,
     [orderId],
   );
-  // Status and stock state change in one statement, because the database refuses an unpaid order without stock.
-  await tx.query("UPDATE orders SET stock_state = 'released', status = $2, updated_at = now() WHERE id = $1", [orderId, status]);
 }
 
-/** The promise was paid for: the pieces leave our stock and the order is paid. */
+/** The promise was paid for: the pieces leave our stock. */
 export async function sellStock(tx: Db, orderId: string): Promise<void> {
   await lockProducts(tx, orderId);
   await tx.query(
@@ -45,7 +43,6 @@ export async function sellStock(tx: Db, orderId: string): Promise<void> {
        FROM order_items i WHERE i.order_id = $1 AND p.id = i.product_id`,
     [orderId],
   );
-  await tx.query("UPDATE orders SET stock_state = 'sold', status = 'paid', updated_at = now() WHERE id = $1", [orderId]);
 }
 
 /**

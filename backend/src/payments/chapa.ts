@@ -21,6 +21,7 @@ export interface PaymentRequest {
 export type PaymentReport =
   | { state: "success"; txRef: string; amountMinor: number | undefined; currency: string; reference: string | null }
   | { state: "failed" }
+  | { state: "refunded" }
   /** Not paid yet, or an answer we do not understand. Either way we must not act on it. */
   | { state: "pending" };
 
@@ -78,13 +79,20 @@ export class ChapaClient {
         reference: data.reference ?? null,
       };
     }
+    if (data.status === "refunded" || data.status === "reversed") return { state: "refunded" };
     return { state: /^(failed|cancelled|failed\/cancelled)$/.test(data.status) ? "failed" : "pending" };
   }
 
-  private async call(path: string, payload?: unknown): Promise<{ status: number; body: unknown }> {
+  /** Closes a payment page for good. Chapa allows this only while nothing was paid. */
+  async cancel(txRef: string): Promise<void> {
+    const { status } = await this.call(`/transaction/cancel/${encodeURIComponent(txRef)}`, undefined, "PUT");
+    if (status !== 200) throw new ChapaError(`Chapa did not close a payment page (HTTP ${status})`);
+  }
+
+  private async call(path: string, payload?: unknown, method = payload ? "POST" : "GET"): Promise<{ status: number; body: unknown }> {
     try {
       const response = await fetch(this.options.baseUrl + path, {
-        method: payload ? "POST" : "GET",
+        method,
         headers: { Authorization: `Bearer ${this.options.secretKey}`, "Content-Type": "application/json" },
         ...(payload ? { body: JSON.stringify(payload) } : {}),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),

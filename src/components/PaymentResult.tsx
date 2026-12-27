@@ -18,7 +18,8 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
   const [checking, setChecking] = useState(initialOrder.status === "pending_payment");
   const [round, setRound] = useState(0);
   const isPaid = order.status === "paid";
-  const isOver = order.status !== "pending_payment";
+  // A failed payment can be tried again, so that order is still the same purchase.
+  const isOver = order.status !== "pending_payment" && order.status !== "payment_failed";
 
   useEffect(() => {
     if (initialOrder.status !== "pending_payment") return;
@@ -78,10 +79,17 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
       ) : order.status === "needs_refund" ? (
         <MessagePage title="We owe you a refund">
           <p>
-            Your payment for order {order.number} came after its time ran out, and someone else bought the last piece. We will
-            return {formatMoney(order.totalMinor)}.
+            We received money for order {order.number} but cannot send the goods. Either it came too late and someone else bought
+            the last piece, or the amount was not right.
           </p>
+          <p>We will send back what you paid.</p>
         </MessagePage>
+      ) : order.status === "refunded" ? (
+        <MessagePage title="Your money is on its way back">
+          <p>Order {order.number} was refunded. Your bank can take a few days to show it.</p>
+        </MessagePage>
+      ) : order.status === "payment_failed" ? (
+        <PaymentFailed order={order} />
       ) : checking ? (
         <MessagePage title="Checking your payment">
           <p>We are asking Chapa about order {order.number}. This can take up to half a minute.</p>
@@ -102,26 +110,63 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
 const formatTime = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa" }).format(new Date(iso));
 
-function NotPaidYet({ order, onCheckAgain }: { order: Order; onCheckAgain: () => void }) {
+function usePay(orderId: string) {
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
 
   async function pay() {
     setState({ busy: true });
     try {
-      window.location.assign(await openPayment(order.id));
+      window.location.assign(await openPayment(orderId));
     } catch (error) {
       setState({ busy: false, error: error instanceof ApiProblem ? error.message : "The payment page did not open. Try again." });
     }
   }
 
+  return { ...state, pay };
+}
+
+function PayError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="font-medium text-destructive">
+      {message}
+    </p>
+  );
+}
+
+function PaymentFailed({ order }: { order: Order }) {
+  const { busy, error, pay } = usePay(order.id);
+  return (
+    <MessagePage
+      title="The payment did not go through"
+      actions={
+        <>
+          <Button disabled={busy} onClick={pay}>
+            {busy ? "Opening the payment page…" : `Pay ${formatMoney(order.totalMinor)}`}
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/cart">Back to your cart</Link>
+          </Button>
+        </>
+      }
+    >
+      <p>Chapa says the payment for order {order.number} failed or was cancelled.</p>
+      <p>You can try again, but we no longer keep your things aside, so someone else may buy them first.</p>
+      <PayError message={error} />
+    </MessagePage>
+  );
+}
+
+function NotPaidYet({ order, onCheckAgain }: { order: Order; onCheckAgain: () => void }) {
+  const { busy, error, pay } = usePay(order.id);
   return (
     <MessagePage
       title="Not paid yet"
       actions={
         <>
           <Button onClick={onCheckAgain}>Check again</Button>
-          <Button variant="outline" disabled={state.busy} onClick={pay}>
-            {state.busy ? "Opening the payment page…" : `Pay ${formatMoney(order.totalMinor)}`}
+          <Button variant="outline" disabled={busy} onClick={pay}>
+            {busy ? "Opening the payment page…" : `Pay ${formatMoney(order.totalMinor)}`}
           </Button>
         </>
       }
@@ -131,11 +176,7 @@ function NotPaidYet({ order, onCheckAgain }: { order: Order; onCheckAgain: () =>
         {order.expiresAt && ` We keep your things aside until ${formatTime(order.expiresAt)}.`}
       </p>
       <p>If money already left your account, check again in a few minutes before you pay a second time.</p>
-      {state.error && (
-        <p role="alert" className="font-medium text-destructive">
-          {state.error}
-        </p>
-      )}
+      <PayError message={error} />
     </MessagePage>
   );
 }

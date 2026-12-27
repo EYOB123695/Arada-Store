@@ -85,8 +85,12 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 ## Payments
 
 - The API sets the price. The browser only sends product numbers and quantities.
+- An order moves only along the steps listed in `backend/src/orders/state.ts`. Every change of status goes through that file, and it moves the stock too.
+- Chapa tells us about payments at `POST /api/payments/chapa/webhook`. We check the signature, then ask Chapa's own API for the amount, currency and reference before we believe it.
+- If a message never comes, a job asks Chapa about open payments after 1, 2, 4… minutes, for a day.
+- Money that cannot buy the goods any more (too late, paid twice, wrong amount) is marked `refund_due`. **Sending it back is manual:** do it in the Chapa dashboard.
 - Local setups use a practice payment page (`backend/src/dev/fake-chapa.ts`).
-- For real payments, set `CHAPA_BASE_URL=https://api.chapa.co/v1` and `CHAPA_SECRET_KEY` for the API. **The real Chapa service has not been tried yet.**
+- For real payments, set `CHAPA_BASE_URL=https://api.chapa.co/v1`, `CHAPA_SECRET_KEY` and `CHAPA_WEBHOOK_SECRET` for the API, and set the webhook address and secret hash in the Chapa dashboard. **The real Chapa service has not been tried yet.**
 
 ## API
 
@@ -103,6 +107,7 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 | `GET /api/orders/:id` | One of your own orders |
 | `POST /api/orders/:id/payment` | The address of the payment page |
 | `POST /api/orders/:id/payment/check` | Asks Chapa again and returns the order |
+| `POST /api/payments/chapa/webhook` | For Chapa only. Needs a valid `x-chapa-signature` |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 

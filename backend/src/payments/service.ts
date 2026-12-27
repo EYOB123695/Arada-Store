@@ -1,13 +1,18 @@
 import { randomBytes } from "node:crypto";
 import type { User } from "../auth/sessions.js";
-import { withTransaction, type Pool } from "../db/pool.js";
+import type { Config } from "../config.js";
+import { withTransaction, type Db, type Pool } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
 import type { Order } from "../orders/repository.js";
-import { holdStock, sellStock } from "../stock/stock.js";
-import { ChapaError, type ChapaClient } from "./chapa.js";
+import { canMove, lockOrder, moveOrder, type OrderStatus } from "../orders/state.js";
+import { ChapaClient, ChapaError, type PaymentReport } from "./chapa.js";
 
 // After this time a "starting" payment belongs to a server that stopped half-way.
 const START_TIMEOUT = "30 seconds";
+// Chapa's own payment pages close after an hour at most. A day leaves room for slow banks.
+const STOP_ASKING_AFTER = "24 hours";
+
+type PaymentStatus = "starting" | "open" | "failed" | "succeeded" | "refund_due" | "refunded";
 
 interface Payment {
   id: string;
@@ -16,13 +21,23 @@ interface Payment {
   amountMinor: number;
 }
 
+type PaymentConfig = Pick<Config, "CHAPA_BASE_URL" | "CHAPA_SECRET_KEY" | "WEB_ORIGIN" | "HOLD_MINUTES">;
+
+export function createPaymentService(pool: Pool, config: PaymentConfig): PaymentService {
+  const chapa = new ChapaClient({ baseUrl: config.CHAPA_BASE_URL, secretKey: config.CHAPA_SECRET_KEY });
+  return new PaymentService(pool, chapa, { shopUrl: config.WEB_ORIGIN, holdMinutes: config.HOLD_MINUTES });
+}
+
+const PAYMENT_COLUMNS = `id, order_id AS "orderId", tx_ref AS "txRef", amount_minor AS "amountMinor"`;
+
 export class PaymentService {
   constructor(
     private readonly pool: Pool,
     private readonly chapa: ChapaClient,
-    private readonly shopUrl: string,
+    private readonly options: { shopUrl: string; holdMinutes: number },
   ) {}
 
+  /** Opens a payment page for an order, or returns the one that is already open. */
   async start(order: Order, user: User): Promise<{ checkoutUrl: string }> {
     const claim = await this.claim(order.id);
     if ("checkoutUrl" in claim) return claim;
@@ -35,9 +50,13 @@ export class PaymentService {
         email: user.email,
         name: order.contact.name,
         phone: order.contact.phone,
-        returnUrl: `${this.shopUrl}/checkout/success?order=${order.id}`,
+        returnUrl: `${this.options.shopUrl}/checkout/success?order=${order.id}`,
       });
-      await this.pool.query("UPDATE payments SET status = 'open', checkout_url = $2, updated_at = now() WHERE id = $1", [claim.id, checkoutUrl]);
+      await this.pool.query(
+        `UPDATE payments SET status = 'open', checkout_url = $2, next_check_at = now() + interval '1 minute', updated_at = now()
+          WHERE id = $1`,
+        [claim.id, checkoutUrl],
+      );
       return { checkoutUrl };
     } catch (error) {
       await this.pool.query("UPDATE payments SET status = 'failed', updated_at = now() WHERE id = $1 AND status = 'starting'", [claim.id]);
@@ -51,14 +70,21 @@ export class PaymentService {
   private claim(orderId: string): Promise<Payment | { checkoutUrl: string }> {
     return withTransaction(this.pool, async (tx) => {
       // Locking the order means only one request at a time can decide.
-      const order = await tx.query<{ status: string; totalMinor: number }>(
-        `SELECT status, total_minor AS "totalMinor" FROM orders WHERE id = $1 FOR UPDATE`,
+      const status = await lockOrder(tx, orderId);
+      if (status === "payment_failed") {
+        const held = await moveOrder(tx, orderId, "pending_payment", this.options.holdMinutes);
+        if (!held) throw new ApiError(409, "items_unavailable", "Something in this order was sold in the meantime. Please order again from your cart.");
+      } else if (status !== "pending_payment") {
+        throw new ApiError(409, "not_payable", "This order cannot be paid any more.");
+      }
+      const { rows } = await tx.query<{ totalMinor: number; late: boolean }>(
+        `SELECT total_minor AS "totalMinor", expires_at < now() AS late FROM orders WHERE id = $1`,
         [orderId],
       );
-      const { status, totalMinor } = order.rows[0]!;
-      if (status !== "pending_payment") throw new ApiError(409, "not_payable", "This order cannot be paid any more.");
+      const { totalMinor, late } = rows[0]!;
+      if (late) throw new ApiError(409, "not_payable", "This order cannot be paid any more.");
 
-      const latest = await tx.query<{ status: string; checkoutUrl: string | null; stale: boolean }>(
+      const latest = await tx.query<{ status: PaymentStatus; checkoutUrl: string | null; stale: boolean }>(
         `SELECT status, checkout_url AS "checkoutUrl", created_at < now() - $2::interval AS stale
            FROM payments WHERE order_id = $1 ORDER BY created_at DESC LIMIT 1`,
         [orderId, START_TIMEOUT],
@@ -70,8 +96,7 @@ export class PaymentService {
       }
 
       const inserted = await tx.query<Payment>(
-        `INSERT INTO payments (order_id, tx_ref, amount_minor) VALUES ($1, $2, $3)
-         RETURNING id, order_id AS "orderId", tx_ref AS "txRef", amount_minor AS "amountMinor"`,
+        `INSERT INTO payments (order_id, tx_ref, amount_minor) VALUES ($1, $2, $3) RETURNING ${PAYMENT_COLUMNS}`,
         // A new reference each time, because Chapa refuses one that was used before.
         [orderId, `arada-${randomBytes(12).toString("hex")}`, totalMinor],
       );
@@ -79,45 +104,135 @@ export class PaymentService {
     });
   }
 
-  /** Verifies every open payment of an order. */
-  async checkOrder(orderId: string): Promise<void> {
+  /** Asks Chapa about the open payments of an order. Returns false when Chapa did not answer. */
+  async checkOrder(orderId: string): Promise<boolean> {
     const { rows } = await this.pool.query<Payment>(
-      `SELECT id, order_id AS "orderId", tx_ref AS "txRef", amount_minor AS "amountMinor"
-         FROM payments WHERE order_id = $1 AND status = 'open'`,
+      `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE order_id = $1 AND status = 'open'`,
       [orderId],
     );
-    for (const payment of rows) {
-      try {
-        await this.settle(payment);
-      } catch (error) {
-        // Not knowing is not a failure. The order simply stays unpaid until a later check.
-        if (!(error instanceof ChapaError)) throw error;
-        console.error(error.message);
-      }
-    }
+    let answered = true;
+    for (const payment of rows) answered = (await this.check(payment)) && answered;
+    return answered;
   }
 
-  private async settle(payment: Payment): Promise<void> {
-    const report = await this.chapa.verify(payment.txRef);
-    if (report.state === "pending") return;
-    if (report.state === "failed") {
-      await this.pool.query("UPDATE payments SET status = 'failed', updated_at = now() WHERE id = $1 AND status = 'open'", [payment.id]);
-      return;
-    }
-    if (report.txRef !== payment.txRef || report.currency !== "ETB" || report.amountMinor !== payment.amountMinor) {
-      console.error(`Payment ${payment.txRef} does not match its order, so it was not accepted`);
-      return;
-    }
-    await withTransaction(this.pool, async (tx) => {
-      const { rows } = await tx.query<{ status: string }>("SELECT status FROM orders WHERE id = $1 FOR UPDATE", [payment.orderId]);
-      const status = rows[0]!.status;
-      await tx.query("UPDATE payments SET status = 'succeeded', updated_at = now() WHERE id = $1", [payment.id]);
-      if (status !== "pending_payment" && status !== "expired") return;
+  /** Asks Chapa about one payment, whatever we believed about it before. Returns false when Chapa did not answer. */
+  async checkReference(txRef: string): Promise<boolean> {
+    const { rows } = await this.pool.query<Payment>(`SELECT ${PAYMENT_COLUMNS} FROM payments WHERE tx_ref = $1`, [txRef]);
+    if (rows[0]) return this.check(rows[0]);
+    console.error("A message from Chapa is about a payment we do not know");
+    return true;
+  }
 
-      // The money can arrive after the time was up. Then the stock may still be there, or someone else has it.
-      const hasStock = status === "pending_payment" || (await holdStock(tx, payment.orderId));
-      if (hasStock) await sellStock(tx, payment.orderId);
-      else await tx.query("UPDATE orders SET status = 'needs_refund', updated_at = now() WHERE id = $1", [payment.orderId]);
-    });
+  /**
+   * Finds payments we have not heard about, for example because a message got lost, and asks Chapa.
+   * The waiting time doubles after each check, up to an hour.
+   */
+  async reconcile(limit = 20): Promise<number> {
+    // Moving next_check_at first means another server running the same job picks other rows.
+    const { rows } = await this.pool.query<Payment>(
+      `UPDATE payments SET checks = checks + 1,
+              next_check_at = CASE WHEN created_at > now() - $2::interval
+                                   THEN now() + least(interval '1 minute' * power(2, checks), interval '1 hour') END
+        WHERE id IN (SELECT id FROM payments WHERE next_check_at <= now()
+                      ORDER BY next_check_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+        RETURNING ${PAYMENT_COLUMNS}`,
+      [limit, STOP_ASKING_AFTER],
+    );
+    for (const payment of rows) {
+      // When Chapa is down there is no point in asking about the rest. They come back in a later round.
+      if (!(await this.check(payment))) break;
+    }
+    return rows.length;
+  }
+
+  /** Closes the payment pages of an order that is over, so nobody pays for it by accident. */
+  async closePages(orderId: string): Promise<void> {
+    const { rows } = await this.pool.query<{ txRef: string }>(
+      `SELECT tx_ref AS "txRef" FROM payments WHERE order_id = $1 AND status IN ('open', 'failed') AND checkout_url IS NOT NULL`,
+      [orderId],
+    );
+    // Best effort. If it does not work, a late payment is still handled correctly.
+    await Promise.all(rows.map(({ txRef }) => this.chapa.cancel(txRef).catch((error: Error) => console.error(error.message))));
+  }
+
+  private async check(payment: Payment): Promise<boolean> {
+    let report: PaymentReport;
+    try {
+      report = await this.chapa.verify(payment.txRef);
+    } catch (error) {
+      if (!(error instanceof ChapaError)) throw error;
+      // Not knowing is not a failure. Nothing changes until Chapa answers.
+      console.error(error.message);
+      return false;
+    }
+    if (report.state === "pending") return true;
+    const orderIsOver = await withTransaction(this.pool, (tx) => this.apply(tx, payment, report));
+    if (orderIsOver) await this.closePages(payment.orderId);
+    return true;
+  }
+
+  /**
+   * Brings our records in line with Chapa's answer. Safe to repeat and safe in any order, because it
+   * compares Chapa's answer with what is stored now, under a lock. Returns true when the order just failed.
+   */
+  private async apply(tx: Db, payment: Payment, report: Exclude<PaymentReport, { state: "pending" }>): Promise<boolean> {
+    const orderStatus = await lockOrder(tx, payment.orderId);
+    const { rows } = await tx.query<{ status: PaymentStatus }>("SELECT status FROM payments WHERE id = $1", [payment.id]);
+    const known = rows[0]!.status;
+
+    if (report.state === "failed") {
+      // A "failed" message that arrives after the success is old news.
+      if (known !== "open") return false;
+      await this.savePayment(tx, payment.id, "failed");
+      if (orderStatus !== "pending_payment" || (await this.hasOpenPayment(tx, payment.orderId))) return false;
+      await moveOrder(tx, payment.orderId, "payment_failed");
+      return true;
+    }
+
+    if (report.state === "refunded") {
+      if (known === "refunded") return false;
+      await this.savePayment(tx, payment.id, "refunded");
+      // After a double payment only one of the two is refunded, and the order stays paid.
+      if (orderStatus === "needs_refund" || (orderStatus === "paid" && known === "succeeded")) {
+        await moveOrder(tx, payment.orderId, "refunded");
+      }
+      return false;
+    }
+
+    if (known === "succeeded" || known === "refund_due" || known === "refunded") return false;
+    if (report.txRef !== payment.txRef || report.currency !== "ETB" || report.amountMinor !== payment.amountMinor) {
+      console.error(`Payment ${payment.txRef} has the wrong amount, currency or reference. It needs a person.`);
+      await this.savePayment(tx, payment.id, "refund_due", report.reference);
+      if (canMove(orderStatus, "needs_refund")) await moveOrder(tx, payment.orderId, "needs_refund");
+      return false;
+    }
+    const accepted = await this.acceptMoney(tx, payment.orderId, orderStatus);
+    await this.savePayment(tx, payment.id, accepted ? "succeeded" : "refund_due", report.reference);
+    return false;
+  }
+
+  /** Returns false when the money must go back. */
+  private async acceptMoney(tx: Db, orderId: string, status: OrderStatus): Promise<boolean> {
+    // Another payment already bought this order.
+    if (status !== "pending_payment" && status !== "payment_failed" && status !== "expired") return false;
+    if (await moveOrder(tx, orderId, "paid")) return true;
+    // The money came after we let the stock go, and someone else has it now.
+    await moveOrder(tx, orderId, "needs_refund");
+    return false;
+  }
+
+  private async hasOpenPayment(tx: Db, orderId: string): Promise<boolean> {
+    const { rowCount } = await tx.query("SELECT 1 FROM payments WHERE order_id = $1 AND status IN ('starting', 'open') LIMIT 1", [orderId]);
+    return Boolean(rowCount);
+  }
+
+  private async savePayment(tx: Db, id: string, status: PaymentStatus, reference: string | null = null): Promise<void> {
+    await tx.query(
+      // A failed payment is looked at again for a while: on Chapa's page people can try once more.
+      `UPDATE payments SET status = $2, chapa_reference = coalesce($3, chapa_reference), updated_at = now(),
+              next_check_at = CASE WHEN $2 = 'failed' THEN now() + interval '10 minutes' END
+        WHERE id = $1`,
+      [id, status, reference],
+    );
   }
 }

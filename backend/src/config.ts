@@ -21,6 +21,8 @@ const schema = z.object({
   HOLD_MINUTES: z.coerce.number().positive().default(30),
   CHAPA_BASE_URL: z.url({ protocol: /^https?$/ }).default("https://api.chapa.co/v1"),
   CHAPA_SECRET_KEY: z.string().min(16),
+  /** The "secret hash" from the webhook page of the Chapa dashboard. */
+  CHAPA_WEBHOOK_SECRET: z.string().min(16),
 });
 
 export type Config = z.infer<typeof schema>;
