@@ -23,7 +23,6 @@ export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
         <div key={index} aria-hidden="true">
           <div className="skeleton aspect-[4/5]" />
           <div className="skeleton mt-3 h-5 w-3/4" />
-          <div className="skeleton mt-2 h-5 w-1/3" />
         </div>
       ))}
     </div>

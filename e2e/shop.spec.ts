@@ -24,6 +24,15 @@ test("filter, open a product, add it and change the cart", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Your cart is empty" })).toBeVisible();
 });
 
+test("the plus on a product card adds one item", async ({ page }) => {
+  await page.goto("/?category=leather");
+  await page.getByRole("button", { name: "Add to cart: Folded card wallet" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Folded card wallet added to cart" })).toBeAttached();
+  await expect(page.getByRole("link", { name: /^Cart/ }).first()).toContainText("1");
+  // The button lies over the photo, but must not open the product.
+  await expect(page).toHaveURL(/category=leather/);
+});
+
 test("search finds products and explains an empty result", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("searchbox", { name: "Search products" }).fill("honey");

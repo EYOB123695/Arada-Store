@@ -2,12 +2,14 @@ import Link from "next/link";
 import { Suspense } from "react";
 import CategoryNav from "@/components/CategoryNav";
 import ProductGrid, { ProductGridSkeleton } from "@/components/ProductGrid";
+import Shelves from "@/components/Shelves";
 import Shopfront from "@/components/Shopfront";
 import SortLinks from "@/components/SortLinks";
 import { Button } from "@/components/ui/button";
 import { getCategories, getProduct, getProducts } from "@/lib/catalogue";
 import { buildShopUrl, parseShopParams, type ShopParams } from "@/lib/shop-url";
 import type { Product } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
 const WINDOW_DISPLAY = ["buckled-leather-satchel", "raw-forest-honey", "bare-clay-vases"];
@@ -25,15 +27,23 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
   return (
     <>
-      {isFrontPage && <Shopfront products={windowDisplay} />}
+      {isFrontPage && (
+        <>
+          <Shopfront products={windowDisplay} />
+          <Shelves categories={categories} />
+        </>
+      )}
       <section id="products" className="shell pt-12 md:pt-16">
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div className={cn("flex flex-wrap items-end justify-between gap-x-8 gap-y-4", isFrontPage && "mb-6 md:mb-8")}>
           <Title className="display text-3xl md:text-4xl">{title}</Title>
           <SortLinks params={params} />
         </div>
-        <div className="mt-5 mb-8 border-b">
-          <CategoryNav categories={categories} selected={params.search ? "none" : params.category} />
-        </div>
+        {/* On the front page the shelves above do this job. */}
+        {!isFrontPage && (
+          <div className="mt-5 mb-8 border-b">
+            <CategoryNav categories={categories} selected={params.search ? "none" : params.category} />
+          </div>
+        )}
         {/* The key makes the placeholder show again for every new filter, not only on the first visit. */}
         <Suspense key={JSON.stringify(params)} fallback={<ProductGridSkeleton count={PAGE_SIZE} />}>
           <Results params={params} />
