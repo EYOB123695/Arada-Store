@@ -25,3 +25,10 @@ export interface ProductPage {
   limit: number;
   offset: number;
 }
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  role: "customer" | "admin";
+}

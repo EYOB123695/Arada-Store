@@ -4,7 +4,7 @@ import { createPool } from "./db/pool.js";
 
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL, config.DATABASE_POOL_SIZE);
-const server = createApp({ pool }).listen(config.PORT, (error) => {
+const server = createApp({ pool, config }).listen(config.PORT, (error) => {
   if (error) throw error;
   console.log(`API listening on port ${config.PORT}`);
 });

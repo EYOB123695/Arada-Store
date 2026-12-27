@@ -17,10 +17,10 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "node dist/cli/migrate.js && node dist/cli/seed.js && node dist/server.js",
+      command: "node test/reset-e2e-database.mjs && node dist/cli/migrate.js && node dist/cli/seed.js && node dist/server.js",
       cwd: "backend",
       url: `http://localhost:${API_PORT}/api/health`,
-      env: { DATABASE_URL: databaseUrl, PORT: String(API_PORT) },
+      env: { DATABASE_URL: databaseUrl, PORT: String(API_PORT), WEB_ORIGIN: `http://localhost:${WEB_PORT}`, COOKIE_SECURE: "false" },
     },
     {
       command: `npx next start -p ${WEB_PORT}`,

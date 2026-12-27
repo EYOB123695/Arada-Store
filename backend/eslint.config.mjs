@@ -4,6 +4,7 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**"] },
   js.configs.recommended,
+  { files: ["**/*.mjs"], languageOptions: { globals: { process: "readonly", URL: "readonly" } } },
   ...tseslint.configs.recommendedTypeChecked,
   {
     languageOptions: {
@@ -24,5 +25,5 @@ export default tseslint.config(
       "@typescript-eslint/no-unsafe-return": "off",
     },
   },
-  { files: ["*.mjs"], ...tseslint.configs.disableTypeChecked },
+  { files: ["**/*.mjs"], ...tseslint.configs.disableTypeChecked },
 );
