@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import QuantityStepper from "@/components/QuantityStepper";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { MAX_PER_ITEM, useCartStore } from "@/store/useCartStore";
 
 interface AddToCartProps {
   product: Product;
-  /** The small version for product lists: one button, one item at a time. */
+  /** The small version for product lists: a plus in the corner of the photo, one item at a time. */
   compact?: boolean;
 }
 
@@ -33,29 +33,24 @@ export default function AddToCart({ product, compact = false }: AddToCartProps) 
     setAddedAt(Date.now());
   }
 
-  const button = (
-    <Button
-      variant={compact ? "outline" : "default"}
-      size={compact ? "default" : "lg"}
-      className={compact ? "w-full px-3" : "flex-1"}
-      disabled={max === 0}
-      onClick={add}
-    >
-      {addedAt > 0 && <Check aria-hidden="true" />}
-      {max === 0 ? "Sold out" : addedAt > 0 ? "Added" : "Add to cart"}
-      {/* In a list there are many of these buttons, so each one also says its product. */}
-      {compact && <span className="sr-only">: {product.name}</span>}
-    </Button>
-  );
+  // The card already says "Sold out" below the name.
+  if (compact && max === 0) return null;
 
   return (
     <>
       {compact ? (
-        button
+        <Button size="icon" className="pointer-events-auto rounded-none rounded-br-sm" onClick={add}>
+          {addedAt > 0 ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+          {/* In a list there are many of these buttons, so each one also says its product. */}
+          <span className="sr-only">Add to cart: {product.name}</span>
+        </Button>
       ) : (
         <div className="flex flex-wrap gap-3">
           {max > 0 && <QuantityStepper size="lg" value={quantity} max={max} onChange={setQuantity} label={product.name} />}
-          {button}
+          <Button size="lg" className="flex-1" disabled={max === 0} onClick={add}>
+            {addedAt > 0 && <Check aria-hidden="true" />}
+            {max === 0 ? "Sold out" : addedAt > 0 ? "Added" : "Add to cart"}
+          </Button>
         </div>
       )}
       <span role="status" className="sr-only">

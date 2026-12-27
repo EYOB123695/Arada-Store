@@ -17,7 +17,8 @@ export default function SiteFooter() {
             <p lang="am" className="font-ethiopic text-4xl font-black leading-none">
               አራዳ
             </p>
-            <p>Named after the old market quarter on the hill in Addis Ababa.</p>
+            <p className="text-balance">Named after the old market quarter on the hill in Addis Ababa.</p>
+            <p className="text-balance">We deliver in Addis Ababa. Pay with Telebirr, CBE Birr or card.</p>
           </div>
           <nav aria-label="Footer">
             <ul className="flex flex-wrap gap-x-6">

@@ -5,6 +5,7 @@ import Link from "next/link";
 import MessagePage from "@/components/MessagePage";
 import QuantityStepper from "@/components/QuantityStepper";
 import QuoteProblem from "@/components/QuoteProblem";
+import Tibeb from "@/components/Tibeb";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { useQuote } from "@/lib/useQuote";
@@ -23,11 +24,13 @@ export default function CartView() {
   const priceOf = (item: CartItem) => quoted.get(item.id)?.unitPriceMinor || item.priceMinor;
   const total = isCurrent ? quote!.totalMinor : cartTotal(items.map((item) => ({ ...item, priceMinor: priceOf(item) })));
 
+  const pieces = items.reduce((sum, { quantity }) => sum + quantity, 0);
+
   return (
     <div className="shell pt-10 md:pt-14">
       <h1 className="display text-4xl md:text-5xl">Your cart</h1>
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_22rem] lg:gap-16">
-        <ul className="divide-y border-y">
+        <ul className="h-fit divide-y border-y">
           {items.map((item) => (
             <li key={item.id} className="grid grid-cols-[6rem_1fr] gap-4 py-5 sm:grid-cols-[9rem_1fr] sm:gap-6">
               <Link href={`/products/${item.slug}`} className="relative aspect-[4/5] overflow-hidden rounded-sm bg-muted">
@@ -59,17 +62,23 @@ export default function CartView() {
             </li>
           ))}
         </ul>
-        <aside aria-label="Total" className="h-fit space-y-5 lg:sticky lg:top-28">
-          <p className="flex items-baseline justify-between gap-4">
-            <span className="text-lg">Total</span>
-            <span className="display text-3xl tabular-nums">{formatMoney(total)}</span>
-          </p>
-          <Button asChild size="lg" className="w-full">
-            <Link href="/checkout">Go to checkout</Link>
-          </Button>
-          <Button asChild variant="ghost" className="w-full">
-            <Link href="/#products">Keep shopping</Link>
-          </Button>
+        <aside aria-label="Total" className="h-fit overflow-hidden rounded-sm bg-surface lg:sticky lg:top-28">
+          <Tibeb />
+          <div className="space-y-5 p-5 sm:p-6">
+            <p className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <span className="text-lg">
+                Total for {pieces} {pieces === 1 ? "item" : "items"}
+              </span>
+              <span className="display text-3xl tabular-nums">{formatMoney(total)}</span>
+            </p>
+            <Button asChild size="lg" className="w-full">
+              <Link href="/checkout">Go to checkout</Link>
+            </Button>
+            <p className="text-muted-foreground">Pay with Telebirr, CBE Birr or card.</p>
+            <Link href="/#products" className="inline-block rounded-sm py-2 font-semibold underline underline-offset-4">
+              Keep shopping
+            </Link>
+          </div>
         </aside>
       </div>
     </div>

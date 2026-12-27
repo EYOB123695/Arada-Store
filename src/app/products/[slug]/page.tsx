@@ -36,6 +36,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
             <p className="text-lg leading-relaxed">{product.description}</p>
             <StockNote available={product.available} />
             <AddToCart product={product} />
+            <BuyingFacts />
           </div>
         </div>
       </article>
@@ -43,6 +44,25 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
         <Suggestions product={product} />
       </Suspense>
     </>
+  );
+}
+
+/** The three things people ask before they buy. */
+function BuyingFacts() {
+  const facts = [
+    { title: "Delivery", text: "To every sub-city of Addis Ababa. You give the address at checkout." },
+    { title: "Payment", text: "Telebirr, CBE Birr or card, on Chapa’s page. We hold your items while you pay." },
+    { title: "After you pay", text: "Follow your order from packed to delivered in your account." },
+  ];
+  return (
+    <dl className="divide-y border-y">
+      {facts.map(({ title, text }) => (
+        <div key={title} className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[7.5rem_1fr]">
+          <dt className="font-semibold">{title}</dt>
+          <dd className="text-muted-foreground">{text}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
