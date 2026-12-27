@@ -100,12 +100,21 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 - The API checks the admin role on every request. The pages only hide what would not work anyway.
 - Putting goods back after a refund is manual: add them on the stock page with the reason "Came back from a customer".
 
+## Search, cache and suggestions
+
+- Search uses PostgreSQL full-text search. It knows word forms ("mugs") and beginnings of words ("backp"). If nothing matches, a second search looks for names that are spelled almost the same ("hony").
+- Lists and searches are kept in Redis for 60 seconds. When the team changes stock, all kept lists count as old at once. Sales do not clear them, so a list can show stock that is up to a minute old (two minutes for plain lists, because Next.js keeps those for a minute too). The cart and the checkout always ask the database.
+- Without Redis (`REDIS_URL` empty, or Redis is down) the shop works the same, only slower.
+- "Often bought together" is counted from paid orders of the last year. A job refreshes it every 10 minutes. Until a product has such orders, its page shows the same category instead.
+- Measurements, and how to repeat them: [`backend/bench/README.md`](backend/bench/README.md).
+
 ## API
 
 | Address | What it returns |
 | --- | --- |
 | `GET /api/products?category=&search=&sort=&limit=&offset=` | A page of products and the total |
 | `GET /api/products/:slug` | One product |
+| `GET /api/products/:slug/bought-together` | Up to 4 products from the same orders |
 | `GET /api/categories` | Categories with product counts |
 | `POST /api/auth/register`, `/login`, `/logout` | Change who is signed in |
 | `GET /api/auth/session` | The current user or `null`; renews the cookie when due |

@@ -7,6 +7,8 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_SIZE: z.coerce.number().int().positive().default(10),
+  /** Optional. Without it nothing is cached and the shop still works. */
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
   /** The shop's public address. Requests that change something must come from here. */
   WEB_ORIGIN: z.url({ protocol: /^https?$/ }).transform((value) => new URL(value).origin),
   /** False only for local use over plain http. */

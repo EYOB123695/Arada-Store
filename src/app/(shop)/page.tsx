@@ -49,7 +49,7 @@ async function getWindowDisplay(): Promise<Product[]> {
 }
 
 async function Results({ params }: { params: ShopParams }) {
-  const { items, total } = await getProducts({
+  const { items, total, similar } = await getProducts({
     search: params.search,
     category: params.category,
     sort: params.sort,
@@ -74,6 +74,11 @@ async function Results({ params }: { params: ShopParams }) {
 
   return (
     <>
+      {similar && (
+        <p className="mb-8 max-w-prose text-lg">
+          Nothing matches “{params.search}” exactly. These names are spelled almost the same.
+        </p>
+      )}
       <ProductGrid products={items} />
       {lastPage > 1 && (
         <nav aria-label="Pages" className="mt-14 grid grid-cols-[7rem_1fr_7rem] items-center gap-4 border-t pt-6">

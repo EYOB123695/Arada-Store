@@ -17,11 +17,18 @@ services:
       timeout: 3s
       retries: 30
 
+  redis:
+    image: redis:7-alpine
+    # Only a cache: nothing is written to disk, and when it is full the oldest unused entries go first.
+    command: redis-server --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
+
   migrate:
     build: ./backend
     command: sh -c "node dist/cli/migrate.js && node dist/cli/seed.js"
     environment: &api-env
       DATABASE_URL: postgres://arada:arada@db:5432/arada
+      REDIS_URL: redis://redis:6379
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       COOKIE_SECURE: "false"
       # The practice payment service below. No money moves.

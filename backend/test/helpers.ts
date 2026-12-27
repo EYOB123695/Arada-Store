@@ -1,5 +1,6 @@
 import { createApp } from "../src/app.js";
 import { startSession } from "../src/auth/sessions.js";
+import { noCache, type Cache } from "../src/cache/cache.js";
 import { createPool, type Pool } from "../src/db/pool.js";
 import { createPaymentService } from "../src/payments/service.js";
 import { seed } from "../src/db/seed.js";
@@ -16,10 +17,10 @@ export async function resetDatabase(pool: Pool): Promise<void> {
 }
 
 /** The real app with test settings. */
-export const createTestApp = (pool: Pool, overrides: Partial<typeof testConfig> = {}) => {
+export const createTestApp = (pool: Pool, overrides: Partial<typeof testConfig> = {}, cache: Cache = noCache) => {
   const config = { ...testConfig, ...overrides };
   const payments = createPaymentService(pool, config);
-  return { app: createApp({ pool, payments, config }), payments };
+  return { app: createApp({ pool, cache, payments, config }), payments };
 };
 
 export const contact = { name: "Selam Bekele", phone: "0911234567", subCity: "Arada", addressLine: "Piassa, near the cinema" };

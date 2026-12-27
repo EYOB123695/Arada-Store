@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { currentUser, requireUser, type SessionCookie } from "../auth/middleware.js";
+import type { Cache } from "../cache/cache.js";
 import type { Pool } from "../db/pool.js";
 import { validate } from "../http/validate.js";
 import type { PaymentService } from "../payments/service.js";
@@ -29,7 +30,7 @@ const stockChange = z.object({
 const uuid = z.object({ id: z.uuid() });
 const productId = z.object({ id: z.coerce.number().int().positive().max(2_147_483_647) });
 
-export function adminRoutes(pool: Pool, cookie: SessionCookie, payments: PaymentService): Router {
+export function adminRoutes(pool: Pool, cookie: SessionCookie, payments: PaymentService, cache: Cache): Router {
   const router = Router();
   // One check in front of everything below, so a new route cannot forget it.
   router.use(requireUser(pool, cookie, "admin"));
@@ -62,7 +63,10 @@ export function adminRoutes(pool: Pool, cookie: SessionCookie, payments: Payment
   });
 
   router.post("/stock/:id", async (req, res) => {
-    res.json(await changeStock(pool, validate(productId, req.params).id, validate(stockChange, req.body), currentUser(res).id));
+    const result = await changeStock(pool, validate(productId, req.params).id, validate(stockChange, req.body), currentUser(res).id);
+    // After the change is saved. The other way round, someone could load the old stock into the fresh cache.
+    await cache.forgetAll();
+    res.json(result);
   });
 
   return router;

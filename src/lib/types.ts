@@ -24,6 +24,8 @@ export interface ProductPage {
   total: number;
   limit: number;
   offset: number;
+  /** True when nothing matched the search itself and these are only spelled alike. */
+  similar: boolean;
 }
 
 export interface User {
