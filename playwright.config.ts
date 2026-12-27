@@ -1,9 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-
-const WEB_PORT = 3100;
-const API_PORT = 4100;
-const PAYMENTS_PORT = 4300;
-const databaseUrl = process.env.E2E_DATABASE_URL ?? "postgres://arada:arada@localhost:5432/arada_e2e";
+import { API_PORT, apiEnv, PAYMENTS_PORT, WEB_PORT } from "./e2e/settings";
 
 // Needs PostgreSQL, and a build of both apps: `npm run build` here and in backend/.
 export default defineConfig({
@@ -21,13 +17,18 @@ export default defineConfig({
       command: "node test/reset-e2e-database.mjs && node dist/cli/migrate.js && node dist/cli/seed.js && node dist/server.js",
       cwd: "backend",
       url: `http://localhost:${API_PORT}/api/health`,
-      env: { DATABASE_URL: databaseUrl, PORT: String(API_PORT), WEB_ORIGIN: `http://localhost:${WEB_PORT}`, COOKIE_SECURE: "false", CHAPA_BASE_URL: `http://localhost:${PAYMENTS_PORT}/v1`, CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake", CHAPA_WEBHOOK_SECRET: "local-webhook-secret" },
+      env: apiEnv,
     },
     {
       command: "node dist/dev/fake-chapa-server.js",
       cwd: "backend",
       port: PAYMENTS_PORT,
-      env: { FAKE_CHAPA_WEBHOOK_URL: `http://localhost:${API_PORT}/api/payments/chapa/webhook`, FAKE_CHAPA_PORT: String(PAYMENTS_PORT), CHAPA_SECRET_KEY: "CHASECK_TEST-local-fake" },
+      env: {
+        FAKE_CHAPA_PORT: String(PAYMENTS_PORT),
+        FAKE_CHAPA_WEBHOOK_URL: `http://localhost:${API_PORT}/api/payments/chapa/webhook`,
+        CHAPA_SECRET_KEY: apiEnv.CHAPA_SECRET_KEY,
+        CHAPA_WEBHOOK_SECRET: apiEnv.CHAPA_WEBHOOK_SECRET,
+      },
     },
     {
       command: `npx next start -p ${WEB_PORT}`,

@@ -7,7 +7,7 @@ import { notFound } from "../http/errors.js";
 import { validate } from "../http/validate.js";
 import type { PaymentService } from "../payments/service.js";
 import { priceItems } from "./pricing.js";
-import { createOrder, findOrder } from "./repository.js";
+import { createOrder, findOrder, listOrdersOf } from "./repository.js";
 
 const subCities = [
   "Addis Ketema", "Akaky Kaliti", "Arada", "Bole", "Gullele", "Kirkos",
@@ -37,6 +37,11 @@ const idempotencyKey = z.object({
   "idempotency-key": z.string("Send an Idempotency-Key header.").regex(/^[\w-]{16,64}$/, "Use 16 to 64 letters, digits or dashes."),
 });
 
+const listQuery = z.object({
+  before: z.coerce.number().int().min(1).max(2_147_483_647).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
 const orderId = z.object({ id: z.uuid() });
 
 export function cartRoutes(pool: Pool): Router {
@@ -59,6 +64,11 @@ export function orderRoutes(pool: Pool, cookie: SessionCookie, payments: Payment
     await enforceLimits(pool, res, [{ key: `order:${user.id}`, max: 30, seconds: 10 * 60 }]);
     const { order, created } = await createOrder(pool, user.id, key, input, holdMinutes);
     res.status(created ? 201 : 200).json(order);
+  });
+
+  router.get("/", async (req, res) => {
+    const { before, limit } = validate(listQuery, req.query);
+    res.json(await listOrdersOf(pool, currentUser(res).id, before, limit));
   });
 
   router.get("/:id", async (req, res) => {

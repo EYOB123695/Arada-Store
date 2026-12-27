@@ -4,7 +4,7 @@ import { withTransaction } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
 import { holdStock } from "../stock/stock.js";
 import { priceItems, type PricedItem, type RequestedItem } from "./pricing.js";
-import type { OrderStatus } from "./state.js";
+import { addEvent, type OrderStatus } from "./state.js";
 
 export interface Order {
   id: string;
@@ -14,6 +14,8 @@ export interface Order {
   currency: "ETB";
   contact: Contact;
   items: { productId: number; slug: string; name: string; imageUrl: string; unitPriceMinor: number; quantity: number }[];
+  /** Every step so far, the oldest first. */
+  history: { status: OrderStatus; at: string }[];
   createdAt: Date;
   /** Until when the stock is held for an unpaid order. */
   expiresAt: Date | null;
@@ -84,6 +86,7 @@ export async function createOrder(
       const { items: now } = await priceItems(tx, input.items);
       throw itemsUnavailable(now.filter(({ problem }) => problem));
     }
+    await addEvent(tx, id, "pending_payment");
     return { id, created: true };
   });
 
@@ -111,19 +114,43 @@ async function findByKey(db: Db, userId: number, key: string, requestHash: Buffe
   return found?.id;
 }
 
+/** Shared by the pages of customers and of the team. Needs `orders o`. */
+export const ORDER_COLUMNS = `
+  o.id, o.number, o.status, o.total_minor AS "totalMinor", o.currency, o.created_at AS "createdAt",
+  CASE WHEN o.status = 'pending_payment' THEN o.expires_at END AS "expiresAt",
+  json_build_object('name', o.contact_name, 'phone', o.contact_phone,
+                    'subCity', o.sub_city, 'addressLine', o.address_line) AS contact,
+  (SELECT json_agg(json_build_object(
+            'productId', i.product_id, 'slug', p.slug, 'name', i.product_name, 'imageUrl', p.image_url,
+            'unitPriceMinor', i.unit_price_minor, 'quantity', i.quantity) ORDER BY i.product_id)
+     FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
+
 /** Returns the order only to its owner. For anyone else it does not exist. */
 export async function findOrder(db: Db, id: string, userId: number): Promise<Order | undefined> {
   const { rows } = await db.query<Order>(
-    `SELECT o.id, o.number, o.status, o.total_minor AS "totalMinor", o.currency, o.created_at AS "createdAt",
-            CASE WHEN o.status = 'pending_payment' THEN o.expires_at END AS "expiresAt",
-            json_build_object('name', o.contact_name, 'phone', o.contact_phone,
-                              'subCity', o.sub_city, 'addressLine', o.address_line) AS contact,
-            (SELECT json_agg(json_build_object(
-                      'productId', i.product_id, 'slug', p.slug, 'name', i.product_name, 'imageUrl', p.image_url,
-                      'unitPriceMinor', i.unit_price_minor, 'quantity', i.quantity) ORDER BY i.product_id)
-               FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items
+    `SELECT ${ORDER_COLUMNS},
+            (SELECT json_agg(json_build_object('status', e.status, 'at', e.created_at) ORDER BY e.id)
+               FROM order_events e WHERE e.order_id = o.id) AS history
        FROM orders o WHERE o.id = $1 AND o.user_id = $2`,
     [id, userId],
   );
   return rows[0];
+}
+
+export interface OrderSummary extends Pick<Order, "id" | "number" | "status" | "totalMinor" | "createdAt"> {
+  items: { name: string; imageUrl: string; quantity: number }[];
+}
+
+/** A page of someone's orders, the newest first. `before` is the number of the last order on the previous page. */
+export async function listOrdersOf(db: Db, userId: number, before: number | undefined, limit: number): Promise<{ items: OrderSummary[]; next: number | null }> {
+  const { rows } = await db.query<OrderSummary>(
+    `SELECT o.id, o.number, o.status, o.total_minor AS "totalMinor", o.created_at AS "createdAt",
+            (SELECT json_agg(json_build_object('name', i.product_name, 'imageUrl', p.image_url, 'quantity', i.quantity) ORDER BY i.product_id)
+               FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items
+       FROM orders o WHERE o.user_id = $1 AND ($2::int IS NULL OR o.number < $2)
+      ORDER BY o.number DESC LIMIT $3`,
+    [userId, before, limit + 1],
+  );
+  const items = rows.slice(0, limit);
+  return { items, next: rows.length > limit ? items.at(-1)!.number : null };
 }

@@ -92,6 +92,14 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 - Local setups use a practice payment page (`backend/src/dev/fake-chapa.ts`).
 - For real payments, set `CHAPA_BASE_URL=https://api.chapa.co/v1`, `CHAPA_SECRET_KEY` and `CHAPA_WEBHOOK_SECRET` for the API, and set the webhook address and secret hash in the Chapa dashboard. **The real Chapa service has not been tried yet.**
 
+## Orders and the team pages
+
+- After payment an order goes from packed to shipped to delivered. `order_events` keeps every step, with the time and the person.
+- Customers follow their orders at `/orders`. The team works at `/admin/orders` and `/admin/stock`.
+- To make an account an admin: `cd backend && npm run user:role -- you@example.com admin`
+- The API checks the admin role on every request. The pages only hide what would not work anyway.
+- Putting goods back after a refund is manual: add them on the stock page with the reason "Came back from a customer".
+
 ## API
 
 | Address | What it returns |
@@ -104,10 +112,16 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 | `GET /api/auth/me` | The current user, or 401 |
 | `POST /api/cart/quote` | Today's prices and stock problems for a cart |
 | `POST /api/orders` | Creates an order. Needs an `Idempotency-Key` header |
+| `GET /api/orders?before=&limit=` | Your own orders, the newest first |
 | `GET /api/orders/:id` | One of your own orders |
 | `POST /api/orders/:id/payment` | The address of the payment page |
 | `POST /api/orders/:id/payment/check` | Asks Chapa again and returns the order |
 | `POST /api/payments/chapa/webhook` | For Chapa only. Needs a valid `x-chapa-signature` |
+| `GET /api/admin/orders?view=&number=&after=` | Admin: orders to pack, to send, on the way, to refund, or all |
+| `GET /api/admin/orders/:id` | Admin: one order with its history and payments |
+| `POST /api/admin/orders/:id/status` | Admin: `packed`, `shipped` or `delivered` |
+| `POST /api/admin/payments/:id/refunded` | Admin: notes that the money was sent back |
+| `GET /api/admin/stock`, `POST /api/admin/stock/:id` | Admin: read the stock, add or remove pieces |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 

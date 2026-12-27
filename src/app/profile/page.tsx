@@ -23,8 +23,13 @@ export default async function ProfilePage() {
       </dl>
       <div className="mt-8 flex flex-wrap gap-3">
         <Button asChild>
-          <Link href="/#products">Keep shopping</Link>
+          <Link href="/orders">Your orders</Link>
         </Button>
+        {user.role === "admin" && (
+          <Button asChild variant="outline">
+            <Link href="/admin/orders">Run the shop</Link>
+          </Button>
+        )}
         <SignOutButton />
       </div>
     </div>
