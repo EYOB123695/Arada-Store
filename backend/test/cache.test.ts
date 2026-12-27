@@ -61,7 +61,6 @@ describe("cache", () => {
 
 describe("without Redis", () => {
   it("answers from the database when nobody listens there", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const cache = createRedisCache("redis://127.0.0.1:1");
     open.push(cache);
     const api = request(createTestApp(pool, {}, cache).app);
@@ -69,11 +68,9 @@ describe("without Redis", () => {
     const health = await api.get("/api/health").expect(200);
     expect(health.body.checks.cache.status).toBe("down");
     await cache.forgetAll();
-    vi.restoreAllMocks();
   });
 
   it("stops waiting for a Redis that accepts connections but never answers", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     let frozen = false;
     // A small go-between that we can freeze after the connection is made.
     const { hostname, port } = new URL(redisUrl);
@@ -92,7 +89,6 @@ describe("without Redis", () => {
     expect(await cache.remember("a", 60, () => Promise.resolve("from the database"))).toBe("from the database");
     expect(performance.now() - start).toBeLessThan(500);
     server.close();
-    vi.restoreAllMocks();
   });
 });
 

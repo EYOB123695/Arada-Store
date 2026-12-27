@@ -1,4 +1,5 @@
 import pg from "pg";
+import { log } from "../observability/log.js";
 
 // COUNT and SUM return bigint, which pg gives back as text. Our values stay far below 2^53.
 pg.types.setTypeParser(pg.types.builtins.INT8, Number);
@@ -16,7 +17,7 @@ export function createPool(connectionString: string, max = 10): Pool {
     statement_timeout: 10_000,
   });
   // An idle connection can drop (for example when PostgreSQL restarts). Without this it would crash the process.
-  pool.on("error", (error) => console.error("Idle database connection failed", error.message));
+  pool.on("error", (error) => log.error({ err: error }, "idle database connection failed"));
   return pool;
 }
 

@@ -3,6 +3,7 @@ import type { User } from "../auth/sessions.js";
 import type { Config } from "../config.js";
 import { withTransaction, type Db, type Pool } from "../db/pool.js";
 import { ApiError, notFound } from "../http/errors.js";
+import { log } from "../observability/log.js";
 import type { Order } from "../orders/repository.js";
 import { canMove, lockOrder, moveOrder, type OrderStatus } from "../orders/state.js";
 import { ChapaClient, ChapaError, type PaymentReport } from "./chapa.js";
@@ -61,7 +62,7 @@ export class PaymentService {
     } catch (error) {
       await this.pool.query("UPDATE payments SET status = 'failed', updated_at = now() WHERE id = $1 AND status = 'starting'", [claim.id]);
       if (!(error instanceof ChapaError)) throw error;
-      console.error(error.message);
+      log.error({ err: error }, "payment page did not open");
       throw new ApiError(502, "payment_unavailable", "The payment page did not open. Your order is saved and you have not been charged. Try again.");
     }
   }
@@ -119,7 +120,7 @@ export class PaymentService {
   async checkReference(txRef: string): Promise<boolean> {
     const { rows } = await this.pool.query<Payment>(`SELECT ${PAYMENT_COLUMNS} FROM payments WHERE tx_ref = $1`, [txRef]);
     if (rows[0]) return this.check(rows[0]);
-    console.error("A message from Chapa is about a payment we do not know");
+    log.warn("a message from Chapa is about a payment we do not know");
     return true;
   }
 
@@ -152,7 +153,7 @@ export class PaymentService {
       [orderId],
     );
     // Best effort. If it does not work, a late payment is still handled correctly.
-    await Promise.all(rows.map(({ txRef }) => this.chapa.cancel(txRef).catch((error: Error) => console.error(error.message))));
+    await Promise.all(rows.map(({ txRef }) => this.chapa.cancel(txRef).catch((error: unknown) => log.warn({ err: error, txRef }, "payment page could not be closed"))));
   }
 
   private async check(payment: Payment): Promise<boolean> {
@@ -162,7 +163,7 @@ export class PaymentService {
     } catch (error) {
       if (!(error instanceof ChapaError)) throw error;
       // Not knowing is not a failure. Nothing changes until Chapa answers.
-      console.error(error.message);
+      log.warn({ err: error, txRef: payment.txRef }, "Chapa did not answer");
       return false;
     }
     if (report.state === "pending") return true;
@@ -196,7 +197,7 @@ export class PaymentService {
 
     if (known === "succeeded" || known === "refund_due" || known === "refunded") return false;
     if (report.txRef !== payment.txRef || report.currency !== "ETB" || report.amountMinor !== payment.amountMinor) {
-      console.error(`Payment ${payment.txRef} has the wrong amount, currency or reference. It needs a person.`);
+      log.error({ txRef: payment.txRef }, "payment has the wrong amount, currency or reference, a person must look at it");
       await this.savePayment(tx, payment.id, "refund_due", report.reference);
       if (canMove(orderStatus, "needs_refund")) await moveOrder(tx, payment.orderId, "needs_refund");
       return false;

@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { log, runWithRequestId } from "../observability/log.js";
+import { jobSeconds } from "../observability/metrics.js";
+
 export interface Job {
   name: string;
   everyMs: number;
@@ -35,9 +39,13 @@ export function startJobs(jobs: Job[]): { stop: () => Promise<void> } {
 }
 
 async function runOnce(job: Job): Promise<void> {
+  const stop = jobSeconds.startTimer({ task: job.name });
   try {
-    await job.run();
+    // The jobs have ids too, so all lines of one round can be found together.
+    await runWithRequestId(`job-${randomUUID()}`, job.run);
+    stop({ result: "ok" });
   } catch (error) {
-    console.error(`Job ${job.name} failed`, error);
+    stop({ result: "failed" });
+    log.error({ err: error, job: job.name }, "job failed");
   }
 }

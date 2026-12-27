@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import { log } from "../observability/log.js";
 
 /** An error that is safe to show to the caller. Anything else becomes a plain 500. */
 export class ApiError extends Error {
@@ -25,7 +26,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, nex
     return;
   }
   const known = toApiError(error);
-  if (!known) console.error("Unexpected error", error);
+  if (!known) log.error({ err: error }, "unexpected error");
   const { status, code, message, details } =
     known ?? new ApiError(500, "internal_error", "Something went wrong on our side. Please try again.");
   res.status(status).json({ error: { code, message, ...(details === undefined ? {} : { details }) } });

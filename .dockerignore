@@ -1,0 +1,17 @@
+# The image of the web app. The API has its own folder and its own file.
+node_modules
+.next
+.git
+.github
+.env*
+.vercel
+backend
+docker
+e2e
+playwright.config.ts
+infra
+load
+monitoring
+test-results
+playwright-report
+*.md
