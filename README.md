@@ -41,6 +41,12 @@ npm run db:setup
 npm run dev
 ```
 
+In a second terminal, start the practice payment page. It copies Chapa's documented API, and no money moves:
+
+```bash
+npm run dev:payments
+```
+
 If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compose up`, and change the `.env` files to match.
 
 ## Checks
@@ -70,6 +76,12 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
   npm run user:role -- you@example.com admin
   ```
 
+## Payments
+
+- The API sets the price. The browser only sends product numbers and quantities.
+- Local setups use a practice payment page (`backend/src/dev/fake-chapa.ts`).
+- For real payments, set `CHAPA_BASE_URL=https://api.chapa.co/v1` and `CHAPA_SECRET_KEY` for the API. **The real Chapa service has not been tried yet.**
+
 ## API
 
 | Address | What it returns |
@@ -80,6 +92,11 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, produ
 | `POST /api/auth/register`, `/login`, `/logout` | Change who is signed in |
 | `GET /api/auth/session` | The current user or `null`; renews the cookie when due |
 | `GET /api/auth/me` | The current user, or 401 |
+| `POST /api/cart/quote` | Today's prices and stock problems for a cart |
+| `POST /api/orders` | Creates an order. Needs an `Idempotency-Key` header |
+| `GET /api/orders/:id` | One of your own orders |
+| `POST /api/orders/:id/payment` | The address of the payment page |
+| `POST /api/orders/:id/payment/check` | Asks Chapa again and returns the order |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 

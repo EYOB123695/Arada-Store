@@ -1,32 +1,59 @@
 import { useId } from "react";
-import { Input } from "@/components/ui/input";
+import { controlStyles, Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
-type FieldProps = Omit<React.ComponentProps<"input">, "id"> & {
+interface FieldTexts {
   label: string;
   hint?: string;
   error?: string;
-};
+}
 
-/** A labelled input. Its hint and error are linked to it, so screen readers announce them. */
-export function Field({ label, hint, error, ...props }: FieldProps) {
+interface ControlProps {
+  id: string;
+  "aria-invalid"?: true;
+  "aria-describedby"?: string;
+}
+
+/** Links a label, a hint and an error to one control, so screen readers announce them together. */
+function FieldFrame({ label, hint, error, children }: FieldTexts & { children: (props: ControlProps) => React.ReactNode }) {
   const id = useId();
-  const description = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ");
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block font-semibold">
         {label}
       </label>
-      <Input id={id} aria-invalid={error ? true : undefined} aria-describedby={description || undefined} {...props} />
-      {hint && !error && (
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          {hint}
-        </p>
-      )}
-      {error && (
+      {children({
+        id,
+        "aria-invalid": error ? true : undefined,
+        "aria-describedby": error ? `${id}-error` : hint ? `${id}-hint` : undefined,
+      })}
+      {error ? (
         <p id={`${id}-error`} className="text-sm font-medium text-destructive">
           {error}
         </p>
+      ) : (
+        hint && (
+          <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+            {hint}
+          </p>
+        )
       )}
     </div>
+  );
+}
+
+export function Field({ label, hint, error, ...props }: Omit<React.ComponentProps<"input">, "id"> & FieldTexts) {
+  return (
+    <FieldFrame label={label} hint={hint} error={error}>
+      {(control) => <Input {...control} {...props} />}
+    </FieldFrame>
+  );
+}
+
+export function SelectField({ label, hint, error, className, ...props }: Omit<React.ComponentProps<"select">, "id"> & FieldTexts) {
+  return (
+    <FieldFrame label={label} hint={hint} error={error}>
+      {(control) => <select {...control} className={cn(controlStyles, className)} {...props} />}
+    </FieldFrame>
   );
 }

@@ -4,38 +4,49 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import MessagePage from "@/components/MessagePage";
 import { Button } from "@/components/ui/button";
+import { ApiProblem, callApi } from "@/lib/browser-api";
+import { forgetCheckoutAttempt, openPayment } from "@/lib/checkout";
+import { formatMoney } from "@/lib/money";
+import type { Order } from "@/lib/types";
 import { useCartStore } from "@/store/useCartStore";
 
-type State = "checking" | "paid" | "unconfirmed";
+// Mobile money can take a little while to arrive. After these waits we stop and say what we know.
+const CHECK_DELAYS_MS = [0, 2000, 4000, 8000, 12000];
 
-/** Says "paid" only after Chapa confirms it. */
-export default function PaymentResult({ reference }: { reference: string }) {
-  const [state, setState] = useState<State>(reference ? "checking" : "unconfirmed");
+export default function PaymentResult({ initialOrder }: { initialOrder: Order }) {
+  const [order, setOrder] = useState(initialOrder);
+  const [checking, setChecking] = useState(initialOrder.status === "pending_payment");
+  const [round, setRound] = useState(0);
+  const isPaid = order.status === "paid";
 
   useEffect(() => {
-    if (!reference) return;
-    const abort = new AbortController();
-    fetch(`/api/chapa/verify?tx_ref=${encodeURIComponent(reference)}`, { signal: abort.signal })
-      .then(async (response) => {
-        const body = (await response.json()) as { data?: { status?: string } };
-        const paid = response.ok && body.data?.status === "success";
-        if (paid) useCartStore.getState().clearCart();
-        setState(paid ? "paid" : "unconfirmed");
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) setState("unconfirmed");
-      });
-    return () => abort.abort();
-  }, [reference]);
+    if (initialOrder.status !== "pending_payment") return;
+    let stopped = false;
+    void (async () => {
+      for (const delay of CHECK_DELAYS_MS) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (stopped) return;
+        const latest = await callApi<Order>("POST", `/orders/${initialOrder.id}/payment/check`).catch(() => null);
+        if (stopped) return;
+        if (latest) setOrder(latest);
+        if (latest && latest.status !== "pending_payment") break;
+      }
+      setChecking(false);
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [initialOrder, round]);
+
+  useEffect(() => {
+    if (!isPaid) return;
+    useCartStore.getState().clearCart();
+    forgetCheckoutAttempt();
+  }, [isPaid]);
 
   return (
     <div aria-live="polite">
-      {state === "checking" && (
-        <MessagePage title="Checking your payment">
-          <p>This takes a few seconds. Please keep the page open.</p>
-        </MessagePage>
-      )}
-      {state === "paid" && (
+      {isPaid ? (
         <MessagePage
           title="Payment received"
           actions={
@@ -44,29 +55,63 @@ export default function PaymentResult({ reference }: { reference: string }) {
             </Button>
           }
         >
-          <p>Thank you. Chapa confirmed your payment.</p>
           <p>
-            Reference <span className="font-semibold text-foreground break-all">{reference}</span>
+            Thank you. Order <strong className="text-foreground">{order.number}</strong> is paid: {formatMoney(order.totalMinor)}.
+          </p>
+          <p>
+            It goes to {order.contact.addressLine}, {order.contact.subCity}.
           </p>
         </MessagePage>
-      )}
-      {state === "unconfirmed" && (
-        <MessagePage
-          title="We could not confirm a payment"
-          actions={
-            <Button asChild>
-              <Link href="/cart">Back to your cart</Link>
-            </Button>
-          }
-        >
-          <p>If money left your account, keep the message from your bank and do not pay again yet.</p>
-          {reference && (
-            <p>
-              Reference <span className="font-semibold text-foreground break-all">{reference}</span>
-            </p>
-          )}
+      ) : checking ? (
+        <MessagePage title="Checking your payment">
+          <p>We are asking Chapa about order {order.number}. This can take up to half a minute.</p>
         </MessagePage>
+      ) : (
+        <NotPaidYet
+          order={order}
+          onCheckAgain={() => {
+            setChecking(true);
+            setRound(round + 1);
+          }}
+        />
       )}
     </div>
+  );
+}
+
+function NotPaidYet({ order, onCheckAgain }: { order: Order; onCheckAgain: () => void }) {
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+
+  async function pay() {
+    setState({ busy: true });
+    try {
+      window.location.assign(await openPayment(order.id));
+    } catch (error) {
+      setState({ busy: false, error: error instanceof ApiProblem ? error.message : "The payment page did not open. Try again." });
+    }
+  }
+
+  return (
+    <MessagePage
+      title="Not paid yet"
+      actions={
+        <>
+          <Button onClick={onCheckAgain}>Check again</Button>
+          <Button variant="outline" disabled={state.busy} onClick={pay}>
+            {state.busy ? "Opening the payment page…" : `Pay ${formatMoney(order.totalMinor)}`}
+          </Button>
+        </>
+      }
+    >
+      <p>
+        Order <strong className="text-foreground">{order.number}</strong> is saved, but Chapa has not confirmed a payment for it.
+      </p>
+      <p>If money already left your account, check again in a few minutes before you pay a second time.</p>
+      {state.error && (
+        <p role="alert" className="font-medium text-destructive">
+          {state.error}
+        </p>
+      )}
+    </MessagePage>
   );
 }

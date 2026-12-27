@@ -4,16 +4,24 @@ import Image from "next/image";
 import Link from "next/link";
 import MessagePage from "@/components/MessagePage";
 import QuantityStepper from "@/components/QuantityStepper";
+import QuoteProblem from "@/components/QuoteProblem";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
-import { cartTotal, MAX_PER_ITEM, useCartItems, useCartStore } from "@/store/useCartStore";
+import { useQuote } from "@/lib/useQuote";
+import { cartTotal, MAX_PER_ITEM, useCartItems, useCartStore, type CartItem } from "@/store/useCartStore";
 
 export default function CartView() {
   const items = useCartItems();
+  const { quote, isCurrent } = useQuote(items);
   const { removeItem, updateQuantity } = useCartStore.getState();
 
   if (items === null) return <CartSkeleton />;
   if (items.length === 0) return <EmptyCart />;
+
+  // Show today's price as soon as the server answers. Until then, the price from when it was added.
+  const quoted = new Map(quote?.items.map((item) => [String(item.productId), item]));
+  const priceOf = (item: CartItem) => quoted.get(item.id)?.unitPriceMinor || item.priceMinor;
+  const total = isCurrent ? quote!.totalMinor : cartTotal(items.map((item) => ({ ...item, priceMinor: priceOf(item) })));
 
   return (
     <div className="shell pt-10 md:pt-14">
@@ -32,9 +40,10 @@ export default function CartView() {
                       {item.name}
                     </Link>
                   </h2>
-                  <p className="text-lg font-semibold tabular-nums">{formatMoney(item.priceMinor * item.quantity)}</p>
+                  <p className="text-lg font-semibold tabular-nums">{formatMoney(priceOf(item) * item.quantity)}</p>
                 </div>
-                {item.quantity > 1 && <p className="text-muted-foreground tabular-nums">{formatMoney(item.priceMinor)} each</p>}
+                {item.quantity > 1 && <p className="text-muted-foreground tabular-nums">{formatMoney(priceOf(item))} each</p>}
+                <QuoteProblem item={quoted.get(item.id)} />
                 <div className="mt-auto flex flex-wrap items-center gap-3">
                   <QuantityStepper
                     value={item.quantity}
@@ -53,7 +62,7 @@ export default function CartView() {
         <aside aria-label="Total" className="h-fit space-y-5 lg:sticky lg:top-28">
           <p className="flex items-baseline justify-between gap-4">
             <span className="text-lg">Total</span>
-            <span className="display text-3xl tabular-nums">{formatMoney(cartTotal(items))}</span>
+            <span className="display text-3xl tabular-nums">{formatMoney(total)}</span>
           </p>
           <Button asChild size="lg" className="w-full">
             <Link href="/checkout">Go to checkout</Link>

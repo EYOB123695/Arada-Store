@@ -24,6 +24,9 @@ services:
       DATABASE_URL: postgres://arada:arada@db:5432/arada
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       COOKIE_SECURE: "false"
+      # The practice payment service below. No money moves.
+      CHAPA_BASE_URL: http://payments:4200/v1
+      CHAPA_SECRET_KEY: CHASECK_TEST-local-fake
     depends_on:
       db: { condition: service_healthy }
 
@@ -39,6 +42,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  payments:
+    build: ./backend
+    command: node dist/dev/fake-chapa-server.js
+    environment:
+      CHAPA_SECRET_KEY: CHASECK_TEST-local-fake
+      FAKE_CHAPA_PUBLIC_URL: http://localhost:${PAYMENTS_PORT:-4200}
+    ports: ["127.0.0.1:${PAYMENTS_PORT:-4200}:4200"]
 
 volumes:
   db-data:

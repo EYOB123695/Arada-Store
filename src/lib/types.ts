@@ -32,3 +32,32 @@ export interface User {
   name: string;
   role: "customer" | "admin";
 }
+
+export interface QuotedItem {
+  productId: number;
+  quantity: number;
+  slug: string;
+  name: string;
+  imageUrl: string;
+  unitPriceMinor: number;
+  available: number;
+  problem: null | "not_sold" | "not_enough";
+}
+
+export interface Quote {
+  items: QuotedItem[];
+  totalMinor: number;
+}
+
+export type OrderStatus = "pending_payment" | "paid";
+
+export interface Order {
+  id: string;
+  number: number;
+  status: OrderStatus;
+  totalMinor: number;
+  currency: "ETB";
+  contact: { name: string; phone: string; subCity: string; addressLine: string };
+  items: { productId: number; slug: string; name: string; imageUrl: string; unitPriceMinor: number; quantity: number }[];
+  createdAt: string;
+}

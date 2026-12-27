@@ -9,5 +9,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.rewrite(new URL(pathname + search, process.env.API_URL ?? "http://localhost:4000"));
 }
 
-// Chapa's routes still live in Next.js.
-export const config = { matcher: "/api/((?!chapa/).*)" };
+export const config = { matcher: "/api/:path*" };
