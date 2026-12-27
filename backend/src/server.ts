@@ -1,6 +1,8 @@
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createPool } from "./db/pool.js";
+import { createJobs } from "./jobs/jobs.js";
+import { startJobs } from "./jobs/scheduler.js";
 
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL, config.DATABASE_POOL_SIZE);
@@ -9,6 +11,8 @@ const server = createApp({ pool, config }).listen(config.PORT, (error) => {
   console.log(`API listening on port ${config.PORT}`);
 });
 
+const jobs = startJobs(createJobs(pool));
+
 let stopping = false;
 function shutDown(signal: string) {
   if (stopping) return;
@@ -16,7 +20,7 @@ function shutDown(signal: string) {
   console.log(`${signal} received, finishing open requests`);
   // Give up after 10 seconds, so a stuck request cannot block a deployment.
   setTimeout(() => process.exit(1), 10_000).unref();
-  server.close(() => void pool.end().then(() => process.exit(0)));
+  server.close(() => void jobs.stop().then(() => pool.end()).then(() => process.exit(0)));
 }
 process.on("SIGTERM", () => shutDown("SIGTERM"));
 process.on("SIGINT", () => shutDown("SIGINT"));

@@ -18,6 +18,7 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
   const [checking, setChecking] = useState(initialOrder.status === "pending_payment");
   const [round, setRound] = useState(0);
   const isPaid = order.status === "paid";
+  const isOver = order.status !== "pending_payment";
 
   useEffect(() => {
     if (initialOrder.status !== "pending_payment") return;
@@ -39,10 +40,10 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
   }, [initialOrder, round]);
 
   useEffect(() => {
-    if (!isPaid) return;
-    useCartStore.getState().clearCart();
-    forgetCheckoutAttempt();
-  }, [isPaid]);
+    // The next checkout must start a new order instead of finding this one.
+    if (isOver) forgetCheckoutAttempt();
+    if (isPaid) useCartStore.getState().clearCart();
+  }, [isOver, isPaid]);
 
   return (
     <div aria-live="polite">
@@ -62,6 +63,25 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
             It goes to {order.contact.addressLine}, {order.contact.subCity}.
           </p>
         </MessagePage>
+      ) : order.status === "expired" ? (
+        <MessagePage
+          title="This order ran out of time"
+          actions={
+            <Button asChild>
+              <Link href="/cart">Back to your cart</Link>
+            </Button>
+          }
+        >
+          <p>We keep things aside for a short while only, and order {order.number} was not paid in that time.</p>
+          <p>Your cart is still here. If you paid in the last few minutes, wait a little and reload this page.</p>
+        </MessagePage>
+      ) : order.status === "needs_refund" ? (
+        <MessagePage title="We owe you a refund">
+          <p>
+            Your payment for order {order.number} came after its time ran out, and someone else bought the last piece. We will
+            return {formatMoney(order.totalMinor)}.
+          </p>
+        </MessagePage>
       ) : checking ? (
         <MessagePage title="Checking your payment">
           <p>We are asking Chapa about order {order.number}. This can take up to half a minute.</p>
@@ -78,6 +98,9 @@ export default function PaymentResult({ initialOrder }: { initialOrder: Order })
     </div>
   );
 }
+
+const formatTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Addis_Ababa" }).format(new Date(iso));
 
 function NotPaidYet({ order, onCheckAgain }: { order: Order; onCheckAgain: () => void }) {
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
@@ -105,6 +128,7 @@ function NotPaidYet({ order, onCheckAgain }: { order: Order; onCheckAgain: () =>
     >
       <p>
         Order <strong className="text-foreground">{order.number}</strong> is saved, but Chapa has not confirmed a payment for it.
+        {order.expiresAt && ` We keep your things aside until ${formatTime(order.expiresAt)}.`}
       </p>
       <p>If money already left your account, check again in a few minutes before you pay a second time.</p>
       {state.error && (

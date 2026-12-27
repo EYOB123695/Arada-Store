@@ -3,6 +3,7 @@ import type { User } from "../auth/sessions.js";
 import { withTransaction, type Pool } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
 import type { Order } from "../orders/repository.js";
+import { holdStock, sellStock } from "../stock/stock.js";
 import { ChapaError, type ChapaClient } from "./chapa.js";
 
 // After this time a "starting" payment belongs to a server that stopped half-way.
@@ -55,7 +56,7 @@ export class PaymentService {
         [orderId],
       );
       const { status, totalMinor } = order.rows[0]!;
-      if (status !== "pending_payment") throw new ApiError(409, "not_payable", "This order does not need a payment.");
+      if (status !== "pending_payment") throw new ApiError(409, "not_payable", "This order cannot be paid any more.");
 
       const latest = await tx.query<{ status: string; checkoutUrl: string | null; stale: boolean }>(
         `SELECT status, checkout_url AS "checkoutUrl", created_at < now() - $2::interval AS stale
@@ -108,9 +109,15 @@ export class PaymentService {
       return;
     }
     await withTransaction(this.pool, async (tx) => {
-      await tx.query("SELECT 1 FROM orders WHERE id = $1 FOR UPDATE", [payment.orderId]);
+      const { rows } = await tx.query<{ status: string }>("SELECT status FROM orders WHERE id = $1 FOR UPDATE", [payment.orderId]);
+      const status = rows[0]!.status;
       await tx.query("UPDATE payments SET status = 'succeeded', updated_at = now() WHERE id = $1", [payment.id]);
-      await tx.query("UPDATE orders SET status = 'paid', updated_at = now() WHERE id = $1 AND status = 'pending_payment'", [payment.orderId]);
+      if (status !== "pending_payment" && status !== "expired") return;
+
+      // The money can arrive after the time was up. Then the stock may still be there, or someone else has it.
+      const hasStock = status === "pending_payment" || (await holdStock(tx, payment.orderId));
+      if (hasStock) await sellStock(tx, payment.orderId);
+      else await tx.query("UPDATE orders SET status = 'needs_refund', updated_at = now() WHERE id = $1", [payment.orderId]);
     });
   }
 }

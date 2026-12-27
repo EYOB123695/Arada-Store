@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createFakeChapa, type FakeChapa } from "../src/dev/fake-chapa.js";
 import { fromBirr, toBirr } from "../src/payments/chapa.js";
-import { createTestPool, resetDatabase, testConfig } from "./helpers.js";
+import { expireOrders } from "../src/stock/expire-orders.js";
+import { contact, createTestPool, resetDatabase, testConfig } from "./helpers.js";
 
 const pool = createTestPool();
 let fake: FakeChapa;
@@ -15,7 +16,6 @@ let cookie: string;
 let honey: { id: number; priceMinor: number };
 let mug: { id: number; priceMinor: number };
 
-const contact = { name: "Selam Bekele", phone: "0911234567", subCity: "Arada", addressLine: "Piassa, near the cinema" };
 const key = () => crypto.randomUUID();
 
 beforeAll(async () => {
@@ -176,6 +176,8 @@ describe("paying", () => {
     expect((await check(created.id)).body.status).toBe("pending_payment");
     atChapa.status = "success";
     expect((await check(created.id)).body.status).toBe("paid");
+    const { rows } = await pool.query("SELECT stock, reserved FROM products WHERE id = $1", [mug.id]);
+    expect(rows[0]).toEqual({ stock: 199, reserved: 0 });
     expect((await start(created.id).expect(409)).body.error.code).toBe("not_payable");
   });
 
@@ -216,6 +218,32 @@ describe("paying", () => {
     await check(created.id);
     const second = (await start(created.id).expect(200)).body.checkoutUrl;
     expect(second).not.toBe(first);
+  });
+});
+
+describe("money that arrives late", () => {
+  async function lateOrder() {
+    const { body: created } = await order(key()).expect(201);
+    const { body: payment } = await post(`/api/orders/${created.id}/payment`);
+    await pool.query("UPDATE orders SET expires_at = now() - interval '1 second'");
+    await expireOrders(pool);
+    fake.payments.get(payment.checkoutUrl.split("/pay/")[1])!.status = "success";
+    return created.id as string;
+  }
+  const check = async (id: string) => (await post(`/api/orders/${id}/payment/check`)).body.status as string;
+  const honeyStock = async () => (await pool.query("SELECT stock, reserved FROM products WHERE id = $1", [honey.id])).rows[0];
+
+  it("still buys the goods when they are there", async () => {
+    const before = await honeyStock();
+    expect(await check(await lateOrder())).toBe("paid");
+    expect(await honeyStock()).toEqual({ stock: before.stock - 2, reserved: 0 });
+  });
+
+  it("is marked for a refund when the goods are gone", async () => {
+    const id = await lateOrder();
+    await pool.query("UPDATE products SET stock = 1 WHERE id = $1", [honey.id]);
+    expect(await check(id)).toBe("needs_refund");
+    expect(await honeyStock()).toEqual({ stock: 1, reserved: 0 });
   });
 });
 

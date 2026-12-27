@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import type { Db, Pool } from "../db/pool.js";
 import { withTransaction } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
+import { holdStock } from "../stock/stock.js";
 import { priceItems, type PricedItem, type RequestedItem } from "./pricing.js";
 
-export type OrderStatus = "pending_payment" | "paid";
+export type OrderStatus = "pending_payment" | "paid" | "expired" | "needs_refund";
 
 export interface Order {
   id: string;
@@ -15,6 +16,8 @@ export interface Order {
   contact: Contact;
   items: { productId: number; slug: string; name: string; imageUrl: string; unitPriceMinor: number; quantity: number }[];
   createdAt: Date;
+  /** Until when the stock is held for an unpaid order. */
+  expiresAt: Date | null;
 }
 
 export interface Contact {
@@ -39,6 +42,7 @@ export async function createOrder(
   userId: number,
   key: string,
   input: NewOrder,
+  holdMinutes: number,
 ): Promise<{ order: Order; created: boolean }> {
   const requestHash = createHash("sha256").update(JSON.stringify(input)).digest();
 
@@ -56,10 +60,11 @@ export async function createOrder(
     // If the same key is being inserted right now by another request, PostgreSQL makes this statement
     // wait until that one commits, and then inserts nothing.
     const inserted = await tx.query<{ id: string }>(
-      `INSERT INTO orders (user_id, idempotency_key, request_hash, total_minor, contact_name, contact_phone, sub_city, address_line)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO orders (user_id, idempotency_key, request_hash, total_minor, contact_name, contact_phone, sub_city, address_line,
+                           stock_state, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(mins => 1) * $9)
        ON CONFLICT (user_id, idempotency_key) DO NOTHING RETURNING id`,
-      [userId, key, requestHash, totalMinor, input.contact.name, input.contact.phone, input.contact.subCity, input.contact.addressLine],
+      [userId, key, requestHash, totalMinor, input.contact.name, input.contact.phone, input.contact.subCity, input.contact.addressLine, holdMinutes],
     );
     const id = inserted.rows[0]?.id;
     if (!id) return { id: (await findByKey(tx, userId, key, requestHash))!, created: false };
@@ -75,6 +80,11 @@ export async function createOrder(
         items.map((item) => item.quantity),
       ],
     );
+    if (!(await holdStock(tx, id))) {
+      // Someone took the last piece after we looked. Throwing undoes the whole order.
+      const { items: now } = await priceItems(tx, input.items);
+      throw itemsUnavailable(now.filter(({ problem }) => problem));
+    }
     return { id, created: true };
   });
 
@@ -106,6 +116,7 @@ async function findByKey(db: Db, userId: number, key: string, requestHash: Buffe
 export async function findOrder(db: Db, id: string, userId: number): Promise<Order | undefined> {
   const { rows } = await db.query<Order>(
     `SELECT o.id, o.number, o.status, o.total_minor AS "totalMinor", o.currency, o.created_at AS "createdAt",
+            CASE WHEN o.status = 'pending_payment' THEN o.expires_at END AS "expiresAt",
             json_build_object('name', o.contact_name, 'phone', o.contact_phone,
                               'subCity', o.sub_city, 'addressLine', o.address_line) AS contact,
             (SELECT json_agg(json_build_object(
