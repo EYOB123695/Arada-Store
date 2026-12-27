@@ -1,8 +1,12 @@
-import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { useSyncExternalStore } from "react";
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+
+export const MAX_PER_ITEM = 20;
 
 export interface CartItem {
   id: string;
+  slug: string;
   name: string;
   /** Price in santim when the item was added. */
   priceMinor: number;
@@ -12,84 +16,57 @@ export interface CartItem {
 
 interface CartStore {
   items: CartItem[];
-  // Actions
-  addItem: (item: Omit<CartItem, 'quantity'> & { quantity?: number }) => void;
+  addItem: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
   removeItem: (id: string) => void;
   updateQuantity: (id: string, quantity: number) => void;
   clearCart: () => void;
-  // Getters / Computed Helpers
-  getTotalItems: () => number;
-  getTotalPrice: () => number;
 }
+
+const clamp = (quantity: number) => Math.max(1, Math.min(quantity, MAX_PER_ITEM));
 
 export const useCartStore = create<CartStore>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       items: [],
-
-      // Add item to cart or increment quantity if it already exists
-      addItem: (newItem) => {
-        const { items } = get();
-        const existingItem = items.find((item) => item.id === newItem.id);
-
-        if (existingItem) {
-          set({
-            items: items.map((item) =>
-              item.id === newItem.id
-                ? { ...item, quantity: item.quantity + (newItem.quantity || 1) }
-                : item
+      addItem: (item, quantity = 1) =>
+        set(({ items }) => {
+          const existing = items.find(({ id }) => id === item.id);
+          if (!existing) return { items: [...items, { ...item, quantity: clamp(quantity) }] };
+          return {
+            items: items.map((line) =>
+              line.id === item.id ? { ...line, ...item, quantity: clamp(line.quantity + quantity) } : line,
             ),
-          });
-        } else {
-          set({
-            items: [...items, { ...newItem, quantity: newItem.quantity || 1 }],
-          });
-        }
-      },
-
-      // Remove item completely by ID
-      removeItem: (id) => {
-        set({
-          items: get().items.filter((item) => item.id !== id),
-        });
-      },
-
-      // Update quantity directly (removes item if quantity <= 0)
-      updateQuantity: (id, quantity) => {
-        if (quantity <= 0) {
-          get().removeItem(id);
-          return;
-        }
-
-        set({
-          items: get().items.map((item) =>
-            item.id === id ? { ...item, quantity } : item
-          ),
-        });
-      },
-
-      // Clear all items from cart
-      clearCart: () => {
-        set({ items: [] });
-      },
-
-      // Computed helper: Total count of items
-      getTotalItems: () => {
-        return get().items.reduce((total, item) => total + item.quantity, 0);
-      },
-
-      // Computed helper: Total price of all items
-      getTotalPrice: () => {
-        return get().items.reduce(
-          (total, item) => total + item.priceMinor * item.quantity,
-          0
-        );
-      },
+          };
+        }),
+      removeItem: (id) => set(({ items }) => ({ items: items.filter((item) => item.id !== id) })),
+      updateQuantity: (id, quantity) =>
+        set(({ items }) => ({
+          items: items.map((item) => (item.id === id ? { ...item, quantity: clamp(quantity) } : item)),
+        })),
+      clearCart: () => set({ items: [] }),
     }),
     {
-      // New name: carts saved with demo products and dollar prices must not come back.
-      name: 'arada-cart-v2',
+      // Carts saved under the older names held demo products and dollar prices, so they must not come back.
+      name: "arada-cart-v3",
       storage: createJSONStorage(() => localStorage),
-    }
-  )
+    },
+  ),
 );
+
+export const cartTotal = (items: CartItem[]) => items.reduce((sum, item) => sum + item.priceMinor * item.quantity, 0);
+
+/**
+ * The cart as saved in this browser, or null while the server-rendered page is still waking up.
+ * The server cannot see the cart, so guessing "empty" would flash the wrong page.
+ */
+export function useCartItems(): CartItem[] | null {
+  return useSyncExternalStore<CartItem[] | null>(
+    useCartStore.subscribe,
+    () => useCartStore.getState().items,
+    () => null,
+  );
+}
+
+export function useCartCount(): number {
+  return (useCartItems() ?? []).reduce((sum, item) => sum + item.quantity, 0);
+}

@@ -1,42 +1,37 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
+import SiteFooter from "@/components/SiteFooter";
+import SiteHeader from "@/components/SiteHeader";
+import { ThemeProvider } from "@/ThemeProvider";
 import "./globals.css";
-import {ThemeProvider }  from "@/ThemeProvider";
 
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+// Fonts come from files, so a build never depends on Google's servers.
+const archivo = localFont({
+  src: "../../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2",
+  variable: "--font-archivo",
+  weight: "100 900",
+  declarations: [{ prop: "font-stretch", value: "62% 125%" }],
 });
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const ethiopic = localFont({ src: "../fonts/arada-wordmark.woff2", variable: "--font-noto-ethiopic", weight: "900" });
 
 export const metadata: Metadata = {
   title: { default: "Arada Store", template: "%s | Arada Store" },
-  description: "Coffee, leather, clothing and home goods, delivered in Addis Ababa.",
+  description: "Coffee, leather, clothing and things for the home. Priced in birr.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body suppressHydrationWarning className="min-h-full flex flex-col">
-        <ThemeProvider attribute = "class" defaultTheme="system" enableSystem>
-                 
-        {children} 
-
+    // next-themes sets the class before React starts, so this one mismatch is expected.
+    <html lang="en" suppressHydrationWarning className={`${archivo.variable} ${ethiopic.variable} antialiased`}>
+      <body className="flex min-h-dvh flex-col">
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <SiteHeader />
+          <main id="main" tabIndex={-1} className="flex-1 outline-none">
+            {children}
+          </main>
+          <SiteFooter />
         </ThemeProvider>
-        </body>
+      </body>
     </html>
   );
 }

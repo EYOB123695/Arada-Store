@@ -31,6 +31,16 @@ export async function getProduct(slug: string): Promise<Product | null> {
   }
 }
 
+/** Only an extra on the page, so a problem here must not break the page. */
+export async function getBoughtTogether(slug: string): Promise<Product[]> {
+  try {
+    return (await apiGet<{ items: Product[] }>(`/products/${encodeURIComponent(slug)}/bought-together`, { next: { revalidate: 60 } })).items;
+  } catch (error) {
+    console.error(error);
+    return [];
+  }
+}
+
 export async function getCategories(): Promise<Category[]> {
   return (await apiGet<{ items: Category[] }>("/categories", { next: { revalidate: 300 } })).items;
 }

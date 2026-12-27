@@ -17,11 +17,25 @@ services:
       timeout: 3s
       retries: 30
 
+  redis:
+    image: redis:7-alpine
+    # Only a cache: nothing is written to disk, and when it is full the oldest unused entries go first.
+    command: redis-server --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
+
   migrate:
     build: ./backend
     command: sh -c "node dist/cli/migrate.js && node dist/cli/seed.js"
     environment: &api-env
       DATABASE_URL: postgres://arada:arada@db:5432/arada
+      REDIS_URL: redis://redis:6379
+      METRICS_PORT: "9464"
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      COOKIE_SECURE: "false"
+      # The practice payment service below. No money moves.
+      CHAPA_BASE_URL: http://payments:4200/v1
+      CHAPA_SECRET_KEY: CHASECK_TEST-local-fake
+      CHAPA_WEBHOOK_SECRET: local-webhook-secret
     depends_on:
       db: { condition: service_healthy }
 
@@ -37,6 +51,49 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  payments:
+    build: ./backend
+    command: node dist/dev/fake-chapa-server.js
+    environment:
+      CHAPA_SECRET_KEY: CHASECK_TEST-local-fake
+      CHAPA_WEBHOOK_SECRET: local-webhook-secret
+      FAKE_CHAPA_WEBHOOK_URL: http://api:4000/api/payments/chapa/webhook
+      FAKE_CHAPA_PUBLIC_URL: http://localhost:${PAYMENTS_PORT:-4200}
+    ports: ["127.0.0.1:${PAYMENTS_PORT:-4200}:4200"]
+
+  # The web app in a container: docker compose --profile web up
+  web:
+    profiles: [web]
+    build: .
+    environment:
+      API_URL: http://api:4000
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Metrics and the dashboard: docker compose --profile monitoring up
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.1.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.4.0
+    environment:
+      # Only for your own machine: everyone who can open it may look, nobody can change anything.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/shop.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
+    depends_on: [prometheus]
 
 volumes:
   db-data:

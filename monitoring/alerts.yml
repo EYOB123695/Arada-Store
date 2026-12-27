@@ -1,0 +1,46 @@
+# Each alert says what a shopper notices or what the team must do. No alert for a busy CPU alone.
+groups:
+  - name: shop
+    rules:
+      - alert: ApiIsDown
+        expr: absent(up{job="api"}) or up{job="api"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "The API does not answer. Nobody can shop." }
+
+      - alert: ManyRequestsFail
+        expr: |
+          sum(rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / sum(rate(http_request_duration_seconds_count[5m])) > 0.01
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "More than 1% of requests fail. Search the logs for level=error." }
+
+      - alert: ApiIsSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "1 in 20 requests takes longer than half a second." }
+
+      - alert: PaymentsAreNotChecked
+        expr: max(shop_payment_checks_overdue) > 0
+        for: 10m
+        labels: { severity: critical }
+        annotations: { summary: "Payments wait too long for a check. The job stopped, or Chapa does not answer." }
+
+      - alert: RefundsWait
+        expr: max(shop_refunds_due) > 0
+        for: 24h
+        labels: { severity: warning }
+        annotations: { summary: "A customer has waited a day for money we owe. See Refunds on the orders page." }
+
+      - alert: JobsFail
+        expr: sum by (task) (increase(job_duration_seconds_count{result="failed"}[15m])) > 3
+        labels: { severity: warning }
+        annotations: { summary: "The job {{ $labels.task }} fails again and again." }
+
+      - alert: CacheIsAway
+        expr: sum(rate(cache_answers_total{result="away"}[5m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Redis does not answer. The shop works, but the database does more work." }

@@ -46,6 +46,9 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
     env:
       TEST_DATABASE_URL: postgres://arada:arada@localhost:5432/arada_test
     steps:
@@ -60,3 +63,71 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile web up --build --detach --wait --wait-timeout 180 web
+      - name: Ask the running containers
+        run: |
+          curl --fail --silent --show-error http://localhost:3000/api/health
+          curl --fail --silent --show-error http://localhost:3000/ | grep --quiet "Arada Store"
+      - if: failure()
+        run: docker compose --profile web logs
+      - name: Check the rules for alerts
+        run: docker run --rm --volume "$PWD/monitoring:/monitoring:ro" --entrypoint promtool prom/prometheus:v3.1.0 check rules /monitoring/alerts.yml
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+      # A pretend AWS. No account is needed and nothing is created.
+      - run: terraform test
+
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: arada
+          POSTGRES_PASSWORD: arada
+          POSTGRES_DB: arada_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arada"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - run: npm ci && npm ci --prefix backend
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build --prefix backend && npm run build
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: test-results
+          retention-days: 7

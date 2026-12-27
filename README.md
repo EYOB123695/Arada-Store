@@ -41,6 +41,12 @@ npm run db:setup
 npm run dev
 ```
 
+In a second terminal, start the practice payment page. It copies Chapa's documented API, and no money moves:
+
+```bash
+npm run dev:payments
+```
+
 If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compose up`, and change the `.env` files to match.
 
 ## Checks
@@ -50,7 +56,70 @@ If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compos
 | `npm run lint` | yes | yes |
 | `npm run typecheck` | yes | yes |
 | `npm run build` | yes | yes |
+| `npm run test:e2e` | yes, needs PostgreSQL and a build of both apps | |
 | `npm test` | | yes, needs PostgreSQL (the `db` service has a test database) |
+
+## Design
+
+The look comes from the Arada quarter in Addis Ababa: a painted shop sign, product photos as shop windows, and a tibeb (woven dress border) strip.
+
+- **Colours** are named after things in the city and live in `src/app/globals.css`: eucalyptus green, adey (Meskel daisy) yellow, berbere red for warnings, basalt for text.
+- **Type** is Archivo. Headings use its wide setting, like sign lettering. The sign uses Noto Sans Ethiopic. Other Amharic text uses the phone or computer font.
+- Both light and dark mode are checked by the browser tests with an accessibility scanner.
+
+## Accounts
+
+- Passwords are hashed with Argon2id. Sessions are random tokens in an httpOnly cookie; the database keeps only their SHA-256.
+- To get an admin, register in the shop and then run this in `backend/`:
+
+  ```bash
+  npm run user:role -- you@example.com admin
+  ```
+
+## Stock
+
+- `stock` is what we own, `reserved` is what unpaid orders hold. A shopper sees `stock - reserved`.
+- An order holds its pieces for 30 minutes (`HOLD_MINUTES`). A job in the API then gives them back.
+- `backend/test/stock.test.ts` lets 100 buyers race for the last piece on a real PostgreSQL. Exactly one wins.
+
+## Payments
+
+- The API sets the price. The browser only sends product numbers and quantities.
+- An order moves only along the steps listed in `backend/src/orders/state.ts`. Every change of status goes through that file, and it moves the stock too.
+- Chapa tells us about payments at `POST /api/payments/chapa/webhook`. We check the signature, then ask Chapa's own API for the amount, currency and reference before we believe it.
+- If a message never comes, a job asks Chapa about open payments after 1, 2, 4… minutes, for a day.
+- Money that cannot buy the goods any more (too late, paid twice, wrong amount) is marked `refund_due`. **Sending it back is manual:** do it in the Chapa dashboard.
+- Local setups use a practice payment page (`backend/src/dev/fake-chapa.ts`).
+- For real payments, set `CHAPA_BASE_URL=https://api.chapa.co/v1`, `CHAPA_SECRET_KEY` and `CHAPA_WEBHOOK_SECRET` for the API, and set the webhook address and secret hash in the Chapa dashboard. **The real Chapa service has not been tried yet.**
+
+## Orders and the team pages
+
+- After payment an order goes from packed to shipped to delivered. `order_events` keeps every step, with the time and the person.
+- Customers follow their orders at `/orders`. The team works at `/admin/orders` and `/admin/stock`.
+- To make an account an admin: `cd backend && npm run user:role -- you@example.com admin`
+- The API checks the admin role on every request. The pages only hide what would not work anyway.
+- Putting goods back after a refund is manual: add them on the stock page with the reason "Came back from a customer".
+
+## Search, cache and suggestions
+
+- Search uses PostgreSQL full-text search. It knows word forms ("mugs") and beginnings of words ("backp"). If nothing matches, a second search looks for names that are spelled almost the same ("hony").
+- Lists and searches are kept in Redis for 60 seconds. When the team changes stock, all kept lists count as old at once. Sales do not clear them, so a list can show stock that is up to a minute old (two minutes for plain lists, because Next.js keeps those for a minute too). The cart and the checkout always ask the database.
+- Without Redis (`REDIS_URL` empty, or Redis is down) the shop works the same, only slower.
+- "Often bought together" is counted from paid orders of the last year. A job refreshes it every 10 minutes. Until a product has such orders, its page shows the same category instead.
+- Measurements, and how to repeat them: [`backend/bench/README.md`](backend/bench/README.md).
+
+## Logs, metrics and the dashboard
+
+- The API writes one line of JSON per request, with an id (`X-Request-Id`). The browser gets the same id, so a problem can be found in the logs. Bodies, e-mail addresses and search texts are never logged.
+- Numbers for Prometheus are on their own port (`METRICS_PORT`), which must stay closed to the internet.
+- The dashboard and seven alerts are in `monitoring/`. Start them, then open http://localhost:3001:
+
+```bash
+docker compose --profile monitoring up
+```
+
+- To run the web app in a container too, add `--profile web`.
+- Load test and results: [`load/README.md`](load/README.md). AWS setup and costs: [`infra/README.md`](infra/README.md).
 
 ## API
 
@@ -58,7 +127,23 @@ If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compos
 | --- | --- |
 | `GET /api/products?category=&search=&sort=&limit=&offset=` | A page of products and the total |
 | `GET /api/products/:slug` | One product |
+| `GET /api/products/:slug/bought-together` | Up to 4 products from the same orders |
 | `GET /api/categories` | Categories with product counts |
+| `POST /api/auth/register`, `/login`, `/logout` | Change who is signed in |
+| `GET /api/auth/session` | The current user or `null`; renews the cookie when due |
+| `GET /api/auth/me` | The current user, or 401 |
+| `POST /api/cart/quote` | Today's prices and stock problems for a cart |
+| `POST /api/orders` | Creates an order. Needs an `Idempotency-Key` header |
+| `GET /api/orders?before=&limit=` | Your own orders, the newest first |
+| `GET /api/orders/:id` | One of your own orders |
+| `POST /api/orders/:id/payment` | The address of the payment page |
+| `POST /api/orders/:id/payment/check` | Asks Chapa again and returns the order |
+| `POST /api/payments/chapa/webhook` | For Chapa only. Needs a valid `x-chapa-signature` |
+| `GET /api/admin/orders?view=&number=&after=` | Admin: orders to pack, to send, on the way, to refund, or all |
+| `GET /api/admin/orders/:id` | Admin: one order with its history and payments |
+| `POST /api/admin/orders/:id/status` | Admin: `packed`, `shipped` or `delivered` |
+| `POST /api/admin/payments/:id/refunded` | Admin: notes that the money was sent back |
+| `GET /api/admin/stock`, `POST /api/admin/stock/:id` | Admin: read the stock, add or remove pieces |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 
