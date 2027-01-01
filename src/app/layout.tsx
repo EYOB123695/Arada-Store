@@ -19,6 +19,9 @@ export const metadata: Metadata = {
   description: "Coffee, leather, clothing and things for the home. Priced in birr.",
 };
 
+// Seconds a page may take. The API can need a minute to wake, see src/lib/api.ts.
+export const maxDuration = 90;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     // next-themes sets the class before React starts, so this one mismatch is expected.
