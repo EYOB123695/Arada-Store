@@ -10,8 +10,14 @@ export async function apiGetAsUser<T>(path: string): Promise<T> {
   return apiGet<T>(path, { cache: "no-store", headers: { cookie: (await cookies()).toString() } });
 }
 
+// The names the API gives its session cookie, with and without HTTPS. See backend/src/auth/middleware.ts.
+const SESSION_COOKIES = ["__Host-arada_session", "arada_session"];
+
 /** The signed-in user, or null. Asked at most once while a page renders. */
 export const getUser = cache(async (): Promise<User | null> => {
+  // Without a session cookie the answer is known, so these visitors never wait for the API.
+  const sent = await cookies();
+  if (!SESSION_COOKIES.some((name) => sent.has(name))) return null;
   try {
     return (await apiGetAsUser<{ user: User }>("/auth/me")).user;
   } catch (error) {

@@ -108,6 +108,18 @@
   }
 }
 
+/* Hidden at first, so only a visitor who really has to wait sees it. */
+@utility appear-late {
+  animation: appear 300ms 3s both;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+
 @keyframes breathe {
   50% {
     opacity: 0.55;

@@ -108,6 +108,12 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, and p
 - "Often bought together" is counted from paid orders of the last year. A job refreshes it every 10 minutes. Until a product has such orders, its page shows the same category instead.
 - Measurements, and how to repeat them: [`backend/bench/README.md`](backend/bench/README.md).
 
+## Free hosting
+
+- The live shop runs on Vercel, with the API on Render and the database on Neon, all on free plans. Render puts the API to sleep after about 15 quiet minutes, and waking it can take a minute.
+- Pages wait up to 70 seconds for the API (`src/lib/api.ts`). Visitors who are not signed in do not wait on pages that need an account: they go straight to the sign-in page.
+- Do not keep the API awake with a regular ping. Its jobs ask the database every 15 seconds, so Neon could never pause and its free hours would run out.
+
 ## Logs, metrics and the dashboard
 
 - The API writes one line of JSON per request, with an id (`X-Request-Id`). The browser gets the same id, so a problem can be found in the logs. Bodies, e-mail addresses and search texts are never logged.
