@@ -61,7 +61,7 @@ If port 5432 or 4000 is taken, set `DB_PORT` or `API_PORT` before `docker compos
 
 ## Design
 
-The look comes from the Arada quarter in Addis Ababa: a painted shop sign, product photos as shop windows, and a tibeb (woven dress border) strip.
+The look comes from the Arada quarter in Addis Ababa: a painted shop sign, and product photos as shop windows.
 
 - **Colours** are named after things in the city and live in `src/app/globals.css`: eucalyptus green, adey (Meskel daisy) yellow, berbere red for warnings, basalt for text.
 - **Type** is Archivo. Headings use its wide setting, like sign lettering. The sign uses Noto Sans Ethiopic. Other Amharic text uses the phone or computer font.

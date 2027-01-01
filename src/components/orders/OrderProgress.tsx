@@ -2,7 +2,7 @@ import { DELIVERY_STEPS, formatDateTime, STATUS_LABELS } from "@/lib/orders";
 import type { Order } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** Where the order is on its way. The diamonds are the ones of the woven strip, filled in one by one. */
+/** Where the order is on its way. The diamonds fill in one by one. */
 export default function OrderProgress({ order }: { order: Order }) {
   const reached = DELIVERY_STEPS.findIndex((step) => step === order.status);
   return (

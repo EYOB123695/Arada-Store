@@ -1,6 +1,5 @@
 import Image from "next/image";
 import Link from "next/link";
-import Tibeb from "@/components/Tibeb";
 import { formatMoney } from "@/lib/money";
 import type { Product } from "@/lib/types";
 
@@ -19,7 +18,6 @@ export default function Shopfront({ products }: { products: Product[] }) {
           </div>
         </div>
       </div>
-      <Tibeb className="weave-in" />
       <ul className="grid grid-cols-2 bg-border gap-px md:grid-cols-[2fr_1fr_1fr]">
         {products.map((product, index) => (
           <li key={product.id} className={index === 0 ? "max-md:col-span-2" : undefined}>
