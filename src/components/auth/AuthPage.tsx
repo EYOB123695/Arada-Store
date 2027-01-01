@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Tibeb from "@/components/Tibeb";
 
 interface AuthPageProps {
   title: string;
@@ -20,7 +19,6 @@ export default function AuthPage({ title, photo, children }: AuthPageProps) {
           className="object-cover"
           style={{ objectPosition: photo.position }}
         />
-        <Tibeb className="absolute inset-x-0 bottom-0 md:hidden" />
       </div>
       <div className="px-[clamp(1rem,6vw,6rem)] py-10 md:self-center md:py-16">
         <div className="max-w-md">
