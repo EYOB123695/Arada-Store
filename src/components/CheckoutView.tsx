@@ -1,16 +1,13 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
+import AddressForm, { type Address } from "@/components/AddressForm";
 import { CartSkeleton, EmptyCart } from "@/components/CartView";
 import QuoteProblem from "@/components/QuoteProblem";
 import { Button } from "@/components/ui/button";
-import { Field, SelectField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { ApiProblem } from "@/lib/browser-api";
 import { openPayment, placeOrder } from "@/lib/checkout";
@@ -19,30 +16,11 @@ import type { Quote, User } from "@/lib/types";
 import { useQuote } from "@/lib/useQuote";
 import { useCartItems } from "@/store/useCartStore";
 
-const SUB_CITIES = [
-  "Addis Ketema", "Akaky Kaliti", "Arada", "Bole", "Gullele", "Kirkos",
-  "Kolfe Keranio", "Lemi Kura", "Lideta", "Nifas Silk-Lafto", "Yeka",
-];
-
-const schema = z.object({
-  name: z.string().trim().min(2, "Enter the name of the person who receives the order."),
-  phone: z.string().trim().regex(/^0[79]\d{8}$/, "Enter 10 digits that start with 09 or 07."),
-  subCity: z.string().min(1, "Choose a sub-city."),
-  addressLine: z.string().trim().min(5, "Enter a street, building or landmark.").max(200, "Use at most 200 characters."),
-});
-
-type CheckoutValues = z.infer<typeof schema>;
-
 export default function CheckoutView({ user }: { user: User }) {
   const items = useCartItems();
   const { quote, isCurrent, error: quoteError, reload } = useQuote(items);
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-  const { register, handleSubmit, formState } = useForm<CheckoutValues>({
-    resolver: zodResolver(schema),
-    defaultValues: { name: user.name, phone: "", subCity: "", addressLine: "" },
-  });
-  const { errors, isSubmitting } = formState;
 
   if (items === null) return <CartSkeleton />;
   if (items.length === 0) return <EmptyCart />;
@@ -58,7 +36,7 @@ export default function CheckoutView({ user }: { user: User }) {
   }
   const hasProblem = quote.items.some(({ problem }) => problem);
 
-  async function pay(contact: CheckoutValues) {
+  async function pay(contact: Address) {
     setError(null);
     try {
       const order = await placeOrder({
@@ -88,39 +66,7 @@ export default function CheckoutView({ user }: { user: User }) {
     <div className="shell pt-10 md:pt-14">
       <h1 className="display text-4xl md:text-5xl">Checkout</h1>
       <div className="mt-8 grid gap-12 lg:grid-cols-[1fr_26rem] lg:gap-20">
-        <form noValidate onSubmit={handleSubmit(pay)} className="max-w-xl space-y-6">
-          <h2 className="text-xl font-semibold">Where should it go?</h2>
-          <Field label="Name" autoComplete="name" error={errors.name?.message} {...register("name")} />
-          <Field
-            label="Phone number"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel-national"
-            placeholder="0911234567"
-            error={errors.phone?.message}
-            {...register("phone")}
-          />
-          <SelectField label="Sub-city" error={errors.subCity?.message} {...register("subCity")}>
-            <option value="">Choose one</option>
-            {SUB_CITIES.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </SelectField>
-          <Field
-            label="Address"
-            autoComplete="street-address"
-            hint="Street, building, or a landmark the driver will know."
-            error={errors.addressLine?.message}
-            {...register("addressLine")}
-          />
-          <div className="space-y-3 pt-2">
-            {error && <Notice>{error}</Notice>}
-            <Button type="submit" size="lg" className="w-full" disabled={isSubmitting || hasProblem || !isCurrent}>
-              {isSubmitting ? "Opening the payment page…" : `Pay ${formatMoney(quote.totalMinor)}`}
-            </Button>
-            <p className="text-muted-foreground">You pay on Chapa’s page with Telebirr, CBE Birr or a card, then come back here.</p>
-          </div>
-        </form>
+        <AddressForm name={user.name} total={quote.totalMinor} error={error} disabled={hasProblem || !isCurrent} onPay={pay} />
         <OrderSummary quote={quote} />
       </div>
     </div>

@@ -5,8 +5,9 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import AddToCart from "@/components/AddToCart";
 import ProductGrid from "@/components/ProductGrid";
+import { saleTime } from "@/components/sales/SaleStrip";
 import StockNote from "@/components/StockNote";
-import { getBoughtTogether, getProduct, getProducts } from "@/lib/catalogue";
+import { getBoughtTogether, getOpenSales, getProduct, getProducts } from "@/lib/catalogue";
 import { formatMoney } from "@/lib/money";
 import type { Product } from "@/lib/types";
 
@@ -19,6 +20,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   const product = await getProduct((await params).slug);
   // There is no loading.tsx here on purpose: it would send "200 OK" before we know whether the product exists.
   if (!product) notFound();
+  const sale = (await getOpenSales()).find((open) => open.product.id === product.id);
 
   return (
     <>
@@ -34,6 +36,14 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
             <h1 className="display text-4xl lg:text-5xl">{product.name}</h1>
             <p className="text-2xl font-semibold tabular-nums">{formatMoney(product.priceMinor)}</p>
             <p className="text-lg leading-relaxed">{product.description}</p>
+            {sale && (
+              <p className="rounded-md bg-sign px-4 py-3 text-sign-foreground">
+                <Link href={`/sales/${sale.id}`} className="font-semibold underline underline-offset-4 focus-visible:outline-sign-foreground">
+                  Flash sale: {formatMoney(sale.priceMinor)}
+                </Link>{" "}
+                {saleTime(sale)}
+              </p>
+            )}
             <StockNote available={product.available} />
             <AddToCart product={product} />
             <BuyingFacts />

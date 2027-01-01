@@ -1,6 +1,6 @@
 import "server-only";
 import { ApiRequestError, apiGet } from "@/lib/api";
-import type { Category, Product, ProductPage } from "@/lib/types";
+import type { Category, Product, ProductPage, Sale } from "@/lib/types";
 
 export interface ProductFilters {
   category?: string;
@@ -35,6 +35,16 @@ export async function getProduct(slug: string): Promise<Product | null> {
 export async function getBoughtTogether(slug: string): Promise<Product[]> {
   try {
     return (await apiGet<{ items: Product[] }>(`/products/${encodeURIComponent(slug)}/bought-together`, { next: { revalidate: 60 } })).items;
+  } catch (error) {
+    console.error(error);
+    return [];
+  }
+}
+
+/** Flash sales that run now or start soon. Also only an extra. The page of the sale itself always asks again. */
+export async function getOpenSales(): Promise<Sale[]> {
+  try {
+    return (await apiGet<{ items: Sale[] }>("/sales", { next: { revalidate: 60 } })).items;
   } catch (error) {
     console.error(error);
     return [];

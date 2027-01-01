@@ -77,6 +77,50 @@ export interface AdminOrder extends Omit<Order, "history"> {
   payments: { id: string; reference: string; status: string; amountMinor: number; createdAt: string }[];
 }
 
+/** sold_out means every piece is paid for. While some are only on hold, the sale stays live. */
+export type SalePhase = "upcoming" | "live" | "sold_out" | "over";
+
+export interface Sale {
+  id: string;
+  product: { id: number; slug: string; name: string; imageUrl: string; imageAlt: string; priceMinor: number };
+  priceMinor: number;
+  quantity: number;
+  perCustomer: number;
+  startsAt: string;
+  endsAt: string;
+  phase: SalePhase;
+  left: number;
+  waiting: number;
+}
+
+/** Where a shopper stands in the queue of a sale. See backend/src/sales/waiting-room.ts. */
+export interface SalePlace {
+  sale: Sale;
+  state: "none" | "waiting" | "admitted" | "elsewhere" | "missed" | "ordered";
+  position?: number;
+  admission?: string;
+  secondsLeft?: number;
+  orderId?: string;
+  allowance?: number;
+  askAgainSeconds?: number;
+}
+
+export interface AdminSale {
+  id: string;
+  product: string;
+  phase: "upcoming" | "live" | "over";
+  priceMinor: number;
+  quantity: number;
+  perCustomer: number;
+  admitPerMinute: number;
+  startsAt: string;
+  endsAt: string;
+  waiting: number;
+  joined: number;
+  held: number;
+  paid: number;
+}
+
 export type OrderView = "to_pack" | "to_ship" | "on_the_way" | "refunds" | "all";
 
 export interface AdminOrderPage {
