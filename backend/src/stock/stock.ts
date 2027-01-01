@@ -1,14 +1,16 @@
 import type { Db } from "../db/pool.js";
+import { lockSaleOfOrder, saleProblem, takePieces } from "../sales/pieces.js";
 
 /**
  * Moves the pieces of an order. Only orders/state.ts and the creation of an order call these functions.
  * They must run inside a transaction that already holds the order row.
- * Everyone takes locks in the same order, first the order and then products by rising id,
+ * Everyone takes locks in the same order: first the order, then its flash sale if it has one, then products by rising id,
  * so two transactions can never wait for each other in a circle (deadlock).
  */
 
 /** Promises the pieces of an order. Returns false, and changes nothing, when any of them is short. */
 export async function holdStock(tx: Db, orderId: string): Promise<boolean> {
+  const inSale = await lockSaleOfOrder(tx, orderId);
   await lockProducts(tx, orderId);
   // The rows are locked, so nobody can take a piece between this check and the update below.
   const short = await tx.query(
@@ -17,6 +19,10 @@ export async function holdStock(tx: Db, orderId: string): Promise<boolean> {
     [orderId],
   );
   if (short.rowCount) return false;
+  if (inSale) {
+    if (await saleProblem(tx, orderId, inSale)) return false;
+    await takePieces(tx, inSale.saleId, inSale.quantity);
+  }
   await tx.query(
     `UPDATE products p SET reserved = p.reserved + i.quantity
        FROM order_items i WHERE i.order_id = $1 AND p.id = i.product_id`,
@@ -27,6 +33,8 @@ export async function holdStock(tx: Db, orderId: string): Promise<boolean> {
 
 /** Puts promised pieces back on the shelf. */
 export async function releaseStock(tx: Db, orderId: string): Promise<void> {
+  const inSale = await lockSaleOfOrder(tx, orderId);
+  if (inSale) await takePieces(tx, inSale.saleId, -inSale.quantity);
   await lockProducts(tx, orderId);
   await tx.query(
     `UPDATE products p SET reserved = p.reserved - i.quantity

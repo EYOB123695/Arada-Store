@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 const pages = [
   { href: "/admin/orders", label: "Orders" },
   { href: "/admin/stock", label: "Stock" },
+  { href: "/admin/sales", label: "Sales" },
 ] as const;
 
 export default function AdminNav({ current }: { current: (typeof pages)[number]["href"] }) {

@@ -2,11 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import CategoryNav from "@/components/CategoryNav";
 import ProductGrid, { ProductGridSkeleton } from "@/components/ProductGrid";
+import SaleStrip from "@/components/sales/SaleStrip";
 import Shelves from "@/components/Shelves";
 import Shopfront from "@/components/Shopfront";
 import SortLinks from "@/components/SortLinks";
 import { Button } from "@/components/ui/button";
-import { getCategories, getProduct, getProducts } from "@/lib/catalogue";
+import { getCategories, getOpenSales, getProduct, getProducts } from "@/lib/catalogue";
 import { buildShopUrl, parseShopParams, type ShopParams } from "@/lib/shop-url";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -17,9 +18,10 @@ const WINDOW_DISPLAY = ["buckled-leather-satchel", "raw-forest-honey", "bare-cla
 export default async function HomePage({ searchParams }: PageProps<"/">) {
   const params = parseShopParams(await searchParams);
   const isFrontPage = !params.search && !params.category && params.page === 1;
-  const [categories, windowDisplay] = await Promise.all([
+  const [categories, windowDisplay, sales] = await Promise.all([
     getCategories(),
     isFrontPage ? getWindowDisplay() : [],
+    isFrontPage ? getOpenSales() : [],
   ]);
   const category = categories.find(({ slug }) => slug === params.category);
   const title = params.search ? `Results for “${params.search}”` : (category?.name ?? "Everything in the shop");
@@ -30,6 +32,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       {isFrontPage && (
         <>
           <Shopfront products={windowDisplay} />
+          <SaleStrip sales={sales} />
           <Shelves categories={categories} />
         </>
       )}

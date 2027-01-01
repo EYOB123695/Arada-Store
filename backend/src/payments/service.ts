@@ -73,6 +73,12 @@ export class PaymentService {
       // Locking the order means only one request at a time can decide.
       const status = await lockOrder(tx, orderId);
       if (status === "payment_failed") {
+        // The price of a sale ends with the sale. An order that still holds its pieces can be paid as usual.
+        const { rows: over } = await tx.query(
+          "SELECT 1 FROM orders o JOIN flash_sales s ON s.id = o.sale_id WHERE o.id = $1 AND (s.ended_at IS NOT NULL OR s.ends_at <= now())",
+          [orderId],
+        );
+        if (over.length) throw new ApiError(409, "sale_over", "The sale is over, so this order cannot be paid any more.");
         const held = await moveOrder(tx, orderId, "pending_payment", { holdMinutes: this.options.holdMinutes });
         if (!held) throw new ApiError(409, "items_unavailable", "Something in this order was sold in the meantime. Please order again from your cart.");
       } else if (status !== "pending_payment") {

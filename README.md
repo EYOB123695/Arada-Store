@@ -92,10 +92,33 @@ The look comes from the Arada quarter in Addis Ababa: a painted shop sign, and p
 - Local setups use a practice payment page (`backend/src/dev/fake-chapa.ts`).
 - For real payments, set `CHAPA_BASE_URL=https://api.chapa.co/v1`, `CHAPA_SECRET_KEY` and `CHAPA_WEBHOOK_SECRET` for the API, and set the webhook address and secret hash in the Chapa dashboard. **The real Chapa service has not been tried yet.**
 
+## Flash sales
+
+A sale offers a few pieces of one product at a lower price for a limited time. Shoppers wait in a queue and are let in a few at a time. Try it: create a sale at `/admin/sales`, then open it in two browsers with two accounts.
+
+**How it works**
+1. **Joining** gives a shopper the next place: 1, 2, 3… One row per shopper and sale means that joining twice keeps the first place. Places come from a counter in the row of the sale, which only one transaction at a time can raise. So everyone who joins while a transaction is running is saved together in the next one.
+2. **Waiting.** The sale remembers up to which place people were let in. A position is one subtraction, not a count over thousands of rows. The server tells each browser when to ask again: 2 seconds at the front, up to 15 further back.
+3. **The turn.** People are let in by place, at the speed the admin chose, and never more than there are pieces left. A turn lasts 3 minutes. If someone does not order, or orders and does not pay, the piece goes to the next person.
+4. **The admission** is a signed text. The signature covers the sale, the shopper, the place, the end time and the sign-in, so an invented or copied one is refused before the order code starts. Only the database knows whether it was used: the order and the mark "used" are saved in one transaction.
+5. **The order** goes through the same code as every other order, with the same idempotency key and the same stock holds. `stock/stock.ts` also counts the pieces of the sale and the limit per customer, each time pieces are held. A database rule (`taken <= quantity`) is the last line of defence.
+
+**Decisions and their price**
+- **PostgreSQL only, no Redis.** The live shop has none, and one source of truth cannot disagree with itself. All shoppers of one API share one look at the sale per second, kept in memory. So a position can be a second old, and letting people in happens at most once a second per API.
+- **No job and no timer.** The queue moves when a waiting shopper asks. Without a sale, or without shoppers, it costs nothing and lets the free API and database sleep.
+- **Asking again instead of an open connection.** It works through Vercel and survives a restart. A shopper learns about their turn a few seconds late.
+- **First come, first served,** in the order in which the API receives the requests. Nobody can join before the start. Fast fingers and fast networks have an advantage; a draw would be the alternative.
+- **Someone who closes the page** still gets a turn, which then runs out after 3 minutes. Skipping them would need a write for every question.
+- **One place per account.** Someone with many accounts gets many places. Only the limit on new accounts per address slows that down.
+- **Pieces are not taken off the shelf for the sale.** Normal orders can buy the same product at the normal price, and then the sale has fewer pieces. Nothing is sold twice, but the sale may end early.
+- **The time** counts when the order is placed. An order that holds its pieces can still be paid after the end.
+
+`backend/test/sales.test.ts` covers overselling, fairness, joining twice, forged, late and reused admissions, the limit per customer and the times. Load test with up to 5,000 shoppers: [`load/README.md`](load/README.md#flash-sale).
+
 ## Orders and the team pages
 
 - After payment an order goes from packed to shipped to delivered. `order_events` keeps every step, with the time and the person.
-- Customers follow their orders at `/orders`. The team works at `/admin/orders` and `/admin/stock`.
+- Customers follow their orders at `/orders`. The team works at `/admin/orders`, `/admin/stock` and `/admin/sales`.
 - To make an account an admin: `cd backend && npm run user:role -- you@example.com admin`
 - The API checks the admin role on every request. The pages only hide what would not work anyway.
 - Putting goods back after a refund is manual: add them on the stock page with the reason "Came back from a customer".
@@ -144,12 +167,17 @@ docker compose --profile monitoring up
 | `GET /api/orders/:id` | One of your own orders |
 | `POST /api/orders/:id/payment` | The address of the payment page |
 | `POST /api/orders/:id/payment/check` | Asks Chapa again and returns the order |
+| `GET /api/sales`, `GET /api/sales/:id` | Flash sales that run now or start soon |
+| `POST /api/sales/:id/place` | Joins the queue, or returns the place you already have |
+| `GET /api/sales/:id/place` | Your position, or your admission when it is your turn |
+| `POST /api/sales/:id/orders` | Orders with an admission. Needs an `Idempotency-Key` header |
 | `POST /api/payments/chapa/webhook` | For Chapa only. Needs a valid `x-chapa-signature` |
 | `GET /api/admin/orders?view=&number=&after=` | Admin: orders to pack, to send, on the way, to refund, or all |
 | `GET /api/admin/orders/:id` | Admin: one order with its history and payments |
 | `POST /api/admin/orders/:id/status` | Admin: `packed`, `shipped` or `delivered` |
 | `POST /api/admin/payments/:id/refunded` | Admin: notes that the money was sent back |
 | `GET /api/admin/stock`, `POST /api/admin/stock/:id` | Admin: read the stock, add or remove pieces |
+| `GET /api/admin/sales`, `POST /api/admin/sales`, `POST /api/admin/sales/:id/end` | Admin: list, create and end flash sales |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 

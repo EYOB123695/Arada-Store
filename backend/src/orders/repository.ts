@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import type { Db, Pool } from "../db/pool.js";
 import { withTransaction } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
+import type { Turn } from "../sales/admission.js";
+import { lockSaleOfOrder, saleProblem } from "../sales/pieces.js";
+import { lockLiveSale } from "../sales/repository.js";
+import { turnIsOver } from "../sales/waiting-room.js";
 import { holdStock } from "../stock/stock.js";
 import { priceItems, type PricedItem, type RequestedItem } from "./pricing.js";
 import { addEvent, type OrderStatus } from "./state.js";
@@ -35,8 +39,15 @@ export interface NewOrder {
   expectedTotalMinor: number;
 }
 
+/** What makes an order a flash sale order. */
+export interface SaleTurn extends Turn {
+  /** Marks the turn as used by this order, or throws. */
+  use: (tx: Db, orderId: string) => Promise<void>;
+}
+
 /**
  * Creates an order once per key. A repeated request, even at the same moment, gets the first order back.
+ * With a turn the order gets the price of the sale, and the limits of the sale apply on top of the normal ones.
  */
 export async function createOrder(
   pool: Pool,
@@ -44,14 +55,19 @@ export async function createOrder(
   key: string,
   input: NewOrder,
   holdMinutes: number,
+  turn?: SaleTurn,
 ): Promise<{ order: Order; created: boolean }> {
-  const requestHash = createHash("sha256").update(JSON.stringify(input)).digest();
+  const requestHash = createHash("sha256").update(JSON.stringify(turn ? { ...input, saleId: turn.saleId } : input)).digest();
 
   const result = await withTransaction(pool, async (tx) => {
     const earlier = await findByKey(tx, userId, key, requestHash);
     if (earlier) return { id: earlier, created: false };
 
-    const { items, totalMinor } = await priceItems(tx, input.items);
+    // Only after the search for an earlier order, so a repeated request still gets its answer when the turn is over.
+    if (turn && turn.until <= Date.now()) throw turnIsOver();
+    const sale = turn && (await lockLiveSale(tx, turn.saleId));
+
+    const { items, totalMinor } = await priceItems(tx, input.items, sale?.priceMinor);
     const problems = items.filter(({ problem }) => problem);
     if (problems.length) throw itemsUnavailable(problems);
     if (totalMinor !== input.expectedTotalMinor) {
@@ -62,13 +78,14 @@ export async function createOrder(
     // wait until that one commits, and then inserts nothing.
     const inserted = await tx.query<{ id: string }>(
       `INSERT INTO orders (user_id, idempotency_key, request_hash, total_minor, contact_name, contact_phone, sub_city, address_line,
-                           stock_state, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(mins => 1) * $9)
+                           stock_state, expires_at, sale_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'held', now() + make_interval(mins => 1) * $9, $10)
        ON CONFLICT (user_id, idempotency_key) DO NOTHING RETURNING id`,
-      [userId, key, requestHash, totalMinor, input.contact.name, input.contact.phone, input.contact.subCity, input.contact.addressLine, holdMinutes],
+      [userId, key, requestHash, totalMinor, input.contact.name, input.contact.phone, input.contact.subCity, input.contact.addressLine, holdMinutes, turn?.saleId],
     );
     const id = inserted.rows[0]?.id;
     if (!id) return { id: (await findByKey(tx, userId, key, requestHash))!, created: false };
+    await turn?.use(tx, id);
 
     await tx.query(
       `INSERT INTO order_items (order_id, product_id, product_name, unit_price_minor, quantity)
@@ -82,6 +99,9 @@ export async function createOrder(
       ],
     );
     if (!(await holdStock(tx, id))) {
+      const inSale = await lockSaleOfOrder(tx, id);
+      const problem = inSale && (await saleProblem(tx, id, inSale));
+      if (problem) throw saleRefuses(problem);
       // Someone took the last piece after we looked. Throwing undoes the whole order.
       const { items: now } = await priceItems(tx, input.items);
       throw itemsUnavailable(now.filter(({ problem }) => problem));
@@ -92,6 +112,11 @@ export async function createOrder(
 
   return { order: (await findOrder(pool, result.id, userId))!, created: result.created };
 }
+
+const saleRefuses = (problem: "sold_out" | "over_limit") =>
+  problem === "over_limit"
+    ? new ApiError(409, "sale_limit", "That is more than one person can buy in this sale.")
+    : new ApiError(409, "sale_short", "The sale does not have this many pieces left.");
 
 export function itemsUnavailable(items: PricedItem[]): ApiError {
   return new ApiError(

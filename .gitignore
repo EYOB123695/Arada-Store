@@ -52,3 +52,6 @@ next-env.d.ts
 *.tfstate*
 *.tfvars
 *.tfplan
+
+# sign-ins of the pretend shoppers
+/load/.flash-sale.json

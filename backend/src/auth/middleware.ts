@@ -2,7 +2,7 @@ import { parseCookie } from "cookie";
 import type { Request, RequestHandler, Response } from "express";
 import type { Pool } from "../db/pool.js";
 import { ApiError } from "../http/errors.js";
-import { findSessionUser, type IssuedToken, type User } from "./sessions.js";
+import { findSession, type IssuedToken, type User } from "./sessions.js";
 
 export class SessionCookie {
   readonly name: string;
@@ -33,11 +33,13 @@ export class SessionCookie {
 export function requireUser(pool: Pool, cookie: SessionCookie, role?: User["role"]): RequestHandler {
   return async (req, res, next) => {
     const token = cookie.read(req);
-    const user = token && (await findSessionUser(pool, token));
-    if (!user) throw new ApiError(401, "not_signed_in", "Please sign in.");
+    const session = token ? await findSession(pool, token) : undefined;
+    if (!session) throw new ApiError(401, "not_signed_in", "Please sign in.");
     // The role is read from the database each time, so taking it away works at once.
+    const { user } = session;
     if (role && user.role !== role) throw new ApiError(403, "not_allowed", "Your account cannot do this.");
     res.locals.user = user;
+    res.locals.sessionId = session.id;
     next();
   };
 }
@@ -47,4 +49,11 @@ export function currentUser(res: Response): User {
   const user = res.locals.user as User | undefined;
   if (!user) throw new Error("currentUser needs requireUser on the route");
   return user;
+}
+
+/** The id of the sign-in that requireUser found. */
+export function currentSessionId(res: Response): string {
+  const id = res.locals.sessionId as string | undefined;
+  if (!id) throw new Error("currentSessionId needs requireUser on the route");
+  return id;
 }
