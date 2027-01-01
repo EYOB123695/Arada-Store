@@ -34,7 +34,10 @@ export async function startSession(db: Db, userId: number): Promise<IssuedToken>
 }
 
 /** Finds who a cookie belongs to. Never changes the cookie. */
-export async function findSessionUser(db: Db, token: string): Promise<User | undefined> {
+export const findSessionUser = async (db: Db, token: string): Promise<User | undefined> => (await findSession(db, token))?.user;
+
+/** Also gives the id of the sign-in, which stays the same when the cookie is renewed. Never send it to the browser. */
+export async function findSession(db: Db, token: string): Promise<{ id: string; user: User } | undefined> {
   const tokenHash = hashToken(token);
   const { rows } = await db.query<User & { stolen: boolean; sessionId: string }>(
     `SELECT u.id, u.email, u.name, u.role, s.id AS "sessionId",
@@ -50,7 +53,7 @@ export async function findSessionUser(db: Db, token: string): Promise<User | und
     await db.query("DELETE FROM sessions WHERE id = $1", [row.sessionId]);
     return undefined;
   }
-  return { id: row.id, email: row.email, name: row.name, role: row.role };
+  return { id: row.sessionId, user: { id: row.id, email: row.email, name: row.name, role: row.role } };
 }
 
 /** Replaces the token when it is due. Of several requests at the same moment, only one gets a new token. */

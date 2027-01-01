@@ -21,6 +21,13 @@ export const cacheAnswers = new Counter({
   registers: [registry],
 });
 
+export const saleEvents = new Counter({
+  name: "sale_queue_events_total",
+  help: "Flash sales. joined: got a place. admitted: got a turn. ordered: used it. refused: an admission that was invented or copied.",
+  labelNames: ["event"] as const,
+  registers: [registry],
+});
+
 export const jobSeconds = new Histogram({
   name: "job_duration_seconds",
   help: "How long background jobs take",
