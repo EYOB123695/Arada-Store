@@ -5,7 +5,6 @@ import Link from "next/link";
 import MessagePage from "@/components/MessagePage";
 import QuantityStepper from "@/components/QuantityStepper";
 import QuoteProblem from "@/components/QuoteProblem";
-import Tibeb from "@/components/Tibeb";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { useQuote } from "@/lib/useQuote";
@@ -63,7 +62,6 @@ export default function CartView() {
           ))}
         </ul>
         <aside aria-label="Total" className="h-fit overflow-hidden rounded-sm bg-surface lg:sticky lg:top-28">
-          <Tibeb />
           <div className="space-y-5 p-5 sm:p-6">
             <p className="flex flex-wrap items-baseline justify-between gap-x-4">
               <span className="text-lg">
