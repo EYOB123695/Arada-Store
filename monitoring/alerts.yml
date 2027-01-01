@@ -44,3 +44,15 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations: { summary: "Redis does not answer. The shop works, but the database does more work." }
+
+      - alert: EventsFailed
+        expr: max(shop_events_dead) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "A receipt or packing task could not be made. See Events on the team pages." }
+
+      - alert: EventsAreLate
+        expr: max(shop_events_late_seconds) > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Paid orders wait for a receipt or packing task. The job deliver-events stopped, or it fails." }

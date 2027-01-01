@@ -52,6 +52,44 @@ test("the team moves an order along and the customer sees it", async ({ page, br
   await expectNoAxeProblems(page);
 });
 
+test("a receipt that could not be written is started again by the team", async ({ page, browser, baseURL }) => {
+  test.setTimeout(60_000);
+  await signUp(page, baseURL!);
+  const id = await buyMug(page);
+  const number = /\d+/.exec(await page.getByRole("heading", { level: 1 }).innerText())![0];
+  // A worker writes the receipt a few seconds after the payment.
+  const receipt = page.getByText(/^Receipt \d+$/);
+  await expect(async () => {
+    await page.reload();
+    await expect(receipt).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+
+  // The state after the last failed try: no receipt, and a delivery that nobody takes any more.
+  const sql = `WITH gone AS (DELETE FROM receipts WHERE order_id = $1)
+    UPDATE event_deliveries SET state = 'dead', attempts = 8, last_error = 'The printer is on fire'
+     WHERE consumer = 'receipts' AND event_id IN (SELECT id FROM order_events WHERE order_id = $1)`;
+  const script = `const c = new (require("pg").Client)(process.env.DATABASE_URL); c.connect().then(() => c.query(process.argv[1], [process.argv[2]])).then(() => c.end())`;
+  execFileSync("node", ["-e", script, sql, id], { cwd: "backend", env: { ...process.env, ...apiEnv } });
+  await page.reload();
+  await expect(receipt).toHaveCount(0);
+
+  const team = await (await browser.newContext({ baseURL: baseURL! })).newPage();
+  makeAdmin(await signUp(team, baseURL!));
+  await team.goto("/admin/events");
+  const row = team.getByRole("listitem").filter({ has: team.getByRole("link", { name: `order ${number}`, exact: true }) });
+  await expect(row).toContainText("The printer is on fire");
+  await expectNoAxeProblems(team);
+  await row.getByRole("button", { name: `Try again: Receipt for order ${number}` }).click();
+  await expect(row).toHaveCount(0);
+
+  await expect(async () => {
+    await team.goto(`/admin/orders/${id}`);
+    await expect(team.getByText(/^Receipt \d+$/)).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+  await expect(team.getByText("Waits to be packed")).toBeVisible();
+  await expectNoAxeProblems(team);
+});
+
 test("the team adds stock and removes no more than it has", async ({ page, baseURL }, { project }) => {
   makeAdmin(await signUp(page, baseURL!));
   await page.goto("/admin/stock");
@@ -78,7 +116,7 @@ test("customers and visitors cannot open the team pages", async ({ page, baseURL
   await page.goto("/admin/stock");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fstock/);
   await signUp(page, baseURL!);
-  for (const path of ["/admin/orders", "/admin/stock", `/admin/orders/${crypto.randomUUID()}`]) {
+  for (const path of ["/admin/orders", "/admin/stock", "/admin/events", `/admin/orders/${crypto.randomUUID()}`]) {
     const response = await page.goto(path);
     expect(response!.status()).toBe(404);
     await expect(page.getByRole("heading", { name: "Nothing at this address" })).toBeVisible();

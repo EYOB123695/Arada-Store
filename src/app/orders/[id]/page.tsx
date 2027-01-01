@@ -30,6 +30,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
       </Link>
       <h1 className="display mt-3 text-4xl md:text-5xl">Order {order.number}</h1>
       <p className="mt-2 text-muted-foreground">Placed on {formatDate(order.createdAt)}</p>
+      {order.receiptNumber && <p className="text-muted-foreground">Receipt {order.receiptNumber}</p>}
 
       <div className="mt-10 max-w-4xl">
         {isBought(order.status) ? (

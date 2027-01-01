@@ -3,6 +3,7 @@ import { z } from "zod";
 import { currentUser, requireUser, type SessionCookie } from "../auth/middleware.js";
 import type { Cache } from "../cache/cache.js";
 import type { Pool } from "../db/pool.js";
+import { countDeliveries, listDeadDeliveries, retryDelivery } from "../events/admin.js";
 import { validate } from "../http/validate.js";
 import type { PaymentService } from "../payments/service.js";
 import {
@@ -28,6 +29,7 @@ const stockChange = z.object({
 });
 
 const uuid = z.object({ id: z.uuid() });
+const deliveryId = z.object({ id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER) });
 const productId = z.object({ id: z.coerce.number().int().positive().max(2_147_483_647) });
 
 export function adminRoutes(pool: Pool, cookie: SessionCookie, payments: PaymentService, cache: Cache): Router {
@@ -55,6 +57,17 @@ export function adminRoutes(pool: Pool, cookie: SessionCookie, payments: Payment
   router.post("/payments/:id/refunded", async (req, res) => {
     const orderId = await payments.markRefunded(validate(uuid, req.params).id, currentUser(res).id);
     res.json(await findAdminOrder(pool, orderId));
+  });
+
+  /** Order events that no worker could handle. */
+  router.get("/events", async (_req, res) => {
+    const [dead, counts] = await Promise.all([listDeadDeliveries(pool), countDeliveries(pool)]);
+    res.json({ dead, counts });
+  });
+
+  router.post("/events/:id/retry", async (req, res) => {
+    await retryDelivery(pool, validate(deliveryId, req.params).id);
+    res.json({ dead: await listDeadDeliveries(pool), counts: await countDeliveries(pool) });
   });
 
   router.get("/stock", async (_req, res) => {

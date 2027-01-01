@@ -19,6 +19,8 @@ const PAYMENT_LABELS: Record<string, string> = {
   refunded: "Sent back",
 };
 
+const PACKING_LABELS = { open: "Waits to be packed", packed: "Packed", cancelled: "Cancelled, the money went back" };
+
 export default async function AdminOrderPage({ params }: PageProps<"/admin/orders/[id]">) {
   const { id } = await params;
   await requireAdmin(`/admin/orders/${encodeURIComponent(id)}`);
@@ -66,6 +68,15 @@ export default async function AdminOrderPage({ params }: PageProps<"/admin/order
             </h2>
             <p className="mt-3 break-all">{order.email}</p>
           </section>
+          {(order.receiptNumber ?? order.packing) && (
+            <section aria-labelledby="work-title">
+              <h2 id="work-title" className="text-lg font-semibold">
+                Receipt and packing
+              </h2>
+              {order.receiptNumber && <p className="mt-3">Receipt {order.receiptNumber}</p>}
+              {order.packing && <p className="mt-3">{PACKING_LABELS[order.packing]}</p>}
+            </section>
+          )}
           <section aria-labelledby="history-title">
             <h2 id="history-title" className="text-lg font-semibold">
               History

@@ -118,10 +118,32 @@ A sale offers a few pieces of one product at a lower price for a limited time. S
 ## Orders and the team pages
 
 - After payment an order goes from packed to shipped to delivered. `order_events` keeps every step, with the time and the person.
-- Customers follow their orders at `/orders`. The team works at `/admin/orders`, `/admin/stock` and `/admin/sales`.
+- Customers follow their orders at `/orders`. The team works at `/admin/orders`, `/admin/stock`, `/admin/sales` and `/admin/events`.
 - To make an account an admin: `cd backend && npm run user:role -- you@example.com admin`
 - The API checks the admin role on every request. The pages only hide what would not work anyway.
 - Putting goods back after a refund is manual: add them on the stock page with the reason "Came back from a customer".
+
+## Order events
+
+When an order is paid, packed or refunded, other parts of the shop must react. Two do today: one writes the receipt (its number is on the order page), one keeps the packing task right. No e-mail is sent. Try it: pay an order, wait a few seconds and load its page again.
+
+**How it works**
+1. **The outbox.** `orders/state.ts` writes each step into `order_events`. In the same transaction it writes one row in `event_deliveries` for each consumer that wants this step. So the order and the work are saved together, or neither is.
+2. **Workers** take the rows that are due. `SKIP LOCKED` gives each worker different rows. A taken row is hidden for 60 seconds. If the worker dies, the time passes and another worker takes the row.
+3. **Failures** come back after about 5, 10, 20… seconds. After 8 tries the row is dead and waits for a person. The team sees it at `/admin/events` and can start it again.
+4. **Consumers are safe to repeat.** An event is delivered *at least* once, so it can come twice. A receipt and a packing task have the order as their primary key. The packing task is worked out from the whole history of the order, so late events and events in the wrong order do no harm.
+
+**Decisions and their price**
+- **PostgreSQL is the queue.** No new service and no cost. The price is a query every 5 seconds and more writes in the same database.
+- **No extra load when the shop sleeps.** The worker is one of the jobs in the API. These already ask the database every 15 seconds while the API is awake, and they stop when it sleeps. Work that is left over waits until the API wakes up.
+- **A receipt comes up to 5 seconds late,** because the worker looks on a timer. `LISTEN/NOTIFY` would be faster, but needs its own open connection.
+- **Work first, confirmation second.** One transaction for both would be simpler here, but no queue outside the database can do that. The workers only know the interface `EventQueue` in `backend/src/events/queue.ts`. AWS SQS works the same way, so it could replace the PostgreSQL version. That version does not exist yet.
+- **Each consumer has its own row.** A broken receipt does not stop the packing task, and a retry repeats only what failed.
+- **Only new steps count.** Orders from before this change get no receipt. Numbers of receipts can have gaps.
+
+To start one more worker in its own process: `cd backend && npm run worker`.
+
+**Tested by killing workers** (`backend/test/events.test.ts`): three worker processes handle 150 paid orders and are killed 20 times with `SIGKILL` in the middle of an event. In three runs, 451 events were interrupted and repeated. No receipt or packing task was missing, and none was there twice.
 
 ## Search, cache and suggestions
 
@@ -141,7 +163,7 @@ A sale offers a few pieces of one product at a lower price for a limited time. S
 
 - The API writes one line of JSON per request, with an id (`X-Request-Id`). The browser gets the same id, so a problem can be found in the logs. Bodies, e-mail addresses and search texts are never logged.
 - Numbers for Prometheus are on their own port (`METRICS_PORT`), which must stay closed to the internet.
-- The dashboard and seven alerts are in `monitoring/`. Start them, then open http://localhost:3001:
+- The dashboard and nine alerts are in `monitoring/`. Start them, then open http://localhost:3001:
 
 ```bash
 docker compose --profile monitoring up
@@ -178,6 +200,7 @@ docker compose --profile monitoring up
 | `POST /api/admin/payments/:id/refunded` | Admin: notes that the money was sent back |
 | `GET /api/admin/stock`, `POST /api/admin/stock/:id` | Admin: read the stock, add or remove pieces |
 | `GET /api/admin/sales`, `POST /api/admin/sales`, `POST /api/admin/sales/:id/end` | Admin: list, create and end flash sales |
+| `GET /api/admin/events`, `POST /api/admin/events/:id/retry` | Admin: order events that failed too often, try one again |
 | `GET /api/health` | 200 when the database answers, 503 when it does not |
 | `GET /api/health/live` | 200 while the process runs |
 

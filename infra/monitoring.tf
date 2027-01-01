@@ -15,6 +15,7 @@ locals {
     JobsFailed = "{ $.msg = \"job failed\" }"
     OrdersPaid = "{ $.msg = \"order moves\" && $.to = \"paid\" }"
     RefundsDue = "{ $.msg = \"order moves\" && $.to = \"needs_refund\" }"
+    EventsDead = "{ $.msg = \"event failed too often, a person must look at it\" }"
   }
 }
 
@@ -53,6 +54,11 @@ locals {
     refund-due = {
       text      = "A customer paid for goods we cannot send. See Refunds on the orders page.",
       namespace = var.name, metric = "RefundsDue", dimensions = {},
+      statistic = "Sum", above = 0, below = null, rounds = 1
+    }
+    event-failed = {
+      text      = "A receipt or packing task could not be made. See Events on the team pages.",
+      namespace = var.name, metric = "EventsDead", dimensions = {},
       statistic = "Sum", above = 0, below = null, rounds = 1
     }
     database-disk = {

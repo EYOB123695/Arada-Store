@@ -65,6 +65,8 @@ export interface Order {
   createdAt: string;
   /** Until when the stock is held for an unpaid order. */
   expiresAt: string | null;
+  /** Comes a few seconds after the payment. Orders from before receipts existed have none. */
+  receiptNumber: number | null;
 }
 
 export interface OrderSummary extends Pick<Order, "id" | "number" | "status" | "totalMinor" | "createdAt"> {
@@ -74,6 +76,7 @@ export interface OrderSummary extends Pick<Order, "id" | "number" | "status" | "
 export interface AdminOrder extends Omit<Order, "history"> {
   email: string;
   history: { status: OrderStatus; at: string; by: string | null; note: string | null }[];
+  packing: "open" | "packed" | "cancelled" | null;
   payments: { id: string; reference: string; status: string; amountMinor: number; createdAt: string }[];
 }
 
@@ -127,6 +130,21 @@ export interface AdminOrderPage {
   items: { id: string; number: number; status: OrderStatus; totalMinor: number; customer: string; subCity: string; pieces: number; createdAt: string }[];
   next: number | null;
   counts: Record<Exclude<OrderView, "all">, number>;
+}
+
+/** Order events that a worker tried too often. See backend/src/events/. */
+export interface AdminEvents {
+  dead: {
+    id: number;
+    consumer: string;
+    status: OrderStatus;
+    orderId: string;
+    orderNumber: number;
+    attempts: number;
+    reason: string | null;
+    createdAt: string;
+  }[];
+  counts: { waiting: number; dead: number };
 }
 
 export interface StockItem {

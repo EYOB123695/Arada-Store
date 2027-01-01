@@ -1,4 +1,5 @@
 import type { Db } from "../db/pool.js";
+import { publish } from "../events/queue.js";
 import { log } from "../observability/log.js";
 import { holdStock, releaseStock, sellStock } from "../stock/stock.js";
 
@@ -73,6 +74,11 @@ async function save(tx: Db, orderId: string, status: OrderStatus, stockState?: s
   );
 }
 
+/** Writes the step into the history, and into the outbox for everyone who must react to it. See events/queue.ts. */
 export async function addEvent(tx: Db, orderId: string, status: OrderStatus, { actorId, note }: MoveOptions = {}): Promise<void> {
-  await tx.query("INSERT INTO order_events (order_id, status, actor_id, note) VALUES ($1, $2, $3, $4)", [orderId, status, actorId, note]);
+  const { rows } = await tx.query<{ id: number }>(
+    "INSERT INTO order_events (order_id, status, actor_id, note) VALUES ($1, $2, $3, $4) RETURNING id",
+    [orderId, status, actorId, note],
+  );
+  await publish(tx, rows[0]!.id, status);
 }

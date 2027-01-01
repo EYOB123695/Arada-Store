@@ -11,7 +11,7 @@ visitor -> load balancer (HTTPS) -> /api/*  -> API containers -> PostgreSQL (RDS
 - Two containers of each app run in two data centres (ECS Fargate). More start when they are busy.
 - The database and the cache have no way to or from the internet.
 - The database password never appears in the Terraform state. The Chapa keys are filled in by hand.
-- Logs go to CloudWatch. It counts errors, failed jobs, paid orders and refunds from them, shows a dashboard, and sends alarms by e-mail.
+- Logs go to CloudWatch. It counts errors, failed jobs, paid orders, refunds and failed events from them, shows a dashboard, and sends alarms by e-mail.
 - The database is backed up for 7 days and is protected from deletion.
 
 ## What it costs
@@ -26,7 +26,7 @@ Computed from the public AWS price list for Frankfurt (`eu-central-1`), read in 
 | Public addresses | 6 × 0.005 per hour | 21.90 |
 | Database | db.t4g.micro and 20 GB disk | 16.61 |
 | Cache | cache.t4g.micro | 10.51 |
-| Secrets and alarms | 3 secrets, 6 alarms | 1.80 |
+| Secrets and alarms | 3 secrets, 7 alarms | 1.90 |
 | **Together** | | **about 126** |
 
 On top, by use: logs (0.63 per GB), traffic to visitors, backups larger than the database, and the space of the images.

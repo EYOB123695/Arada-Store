@@ -84,3 +84,15 @@ export function RefundButton({ paymentId }: { paymentId: string }) {
     </div>
   );
 }
+
+export function RetryEvent({ id, about }: { id: number; about: string }) {
+  const { run, busy, error } = useAction();
+  return (
+    <div className="space-y-3">
+      {error && <Notice>{error}</Notice>}
+      <Button variant="outline" disabled={busy} aria-label={`Try again: ${about}`} onClick={() => void run(`/admin/events/${id}/retry`)}>
+        {busy ? "Saving…" : "Try again"}
+      </Button>
+    </div>
+  );
+}
