@@ -37,6 +37,14 @@ export const jobSeconds = new Histogram({
   registers: [registry],
 });
 
+export const deliverySeconds = new Histogram({
+  name: "event_delivery_duration_seconds",
+  help: "How long consumers take for one order event. done, retry: failed and comes back, dead: failed too often.",
+  labelNames: ["consumer", "result"] as const,
+  buckets: [0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10],
+  registers: [registry],
+});
+
 /** Numbers that are read at the moment someone asks for them. */
 export function watchDatabase(pool: Pool): void {
   collectDefaultMetrics({ register: registry });
@@ -55,6 +63,8 @@ export function watchDatabase(pool: Pool): void {
   // These come from the database, so every server reports the same truth. Add them up with max, not sum.
   const orders = new Gauge({ name: "shop_orders", help: "Orders in each status", labelNames: ["status"], registers: [registry] });
   const refunds = new Gauge({ name: "shop_refunds_due", help: "Payments that must be sent back", registers: [registry] });
+  const dead = new Gauge({ name: "shop_events_dead", help: "Order events that failed too often and wait for a person", registers: [registry] });
+  const late = new Gauge({ name: "shop_events_late_seconds", help: "Age of the oldest order event that is not handled yet", registers: [registry] });
   const overdue = new Gauge({
     name: "shop_payment_checks_overdue",
     help: "Payments that should have been checked more than 5 minutes ago",
@@ -63,15 +73,19 @@ export function watchDatabase(pool: Pool): void {
       try {
         const [byStatus, payments] = await Promise.all([
           pool.query<{ status: string; count: number }>("SELECT status, count(*) AS count FROM orders GROUP BY status"),
-          pool.query<{ refunds: number; overdue: number }>(
+          pool.query<{ refunds: number; overdue: number; dead: number; late: number }>(
             `SELECT (SELECT count(*) FROM payments WHERE status = 'refund_due') AS refunds,
-                    (SELECT count(*) FROM payments WHERE next_check_at < now() - interval '5 minutes') AS overdue`,
+                    (SELECT count(*) FROM payments WHERE next_check_at < now() - interval '5 minutes') AS overdue,
+                    (SELECT count(*) FROM event_deliveries WHERE state = 'dead') AS dead,
+                    (SELECT coalesce(extract(epoch FROM now() - min(created_at)), 0)::float FROM event_deliveries WHERE state = 'waiting') AS late`,
           ),
         ]);
         orders.reset();
         for (const { status, count } of byStatus.rows) orders.set({ status }, count);
         refunds.set(payments.rows[0]!.refunds);
         overdue.set(payments.rows[0]!.overdue);
+        dead.set(payments.rows[0]!.dead);
+        late.set(payments.rows[0]!.late);
       } catch (error) {
         // The other numbers matter most when the database is in trouble, so they must still go out.
         log.warn({ err: error }, "Could not count orders for the metrics");

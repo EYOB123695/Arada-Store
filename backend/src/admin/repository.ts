@@ -57,12 +57,13 @@ export async function countOrders(db: Db): Promise<Record<Exclude<OrderView, "al
 export interface AdminOrder extends Omit<Order, "history"> {
   email: string;
   history: { status: OrderStatus; at: string; by: string | null; note: string | null }[];
+  packing: "open" | "packed" | "cancelled" | null;
   payments: { id: string; reference: string; status: string; amountMinor: number; createdAt: string }[];
 }
 
 export async function findAdminOrder(db: Db, id: string): Promise<AdminOrder> {
   const { rows } = await db.query<AdminOrder>(
-    `SELECT ${ORDER_COLUMNS}, u.email,
+    `SELECT ${ORDER_COLUMNS}, u.email, (SELECT t.state FROM packing_tasks t WHERE t.order_id = o.id) AS packing,
             (SELECT json_agg(json_build_object('status', e.status, 'at', e.created_at, 'by', a.name, 'note', e.note) ORDER BY e.id)
                FROM order_events e LEFT JOIN users a ON a.id = e.actor_id WHERE e.order_id = o.id) AS history,
             (SELECT coalesce(json_agg(json_build_object('id', p.id, 'reference', p.tx_ref, 'status', p.status,

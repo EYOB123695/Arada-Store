@@ -47,6 +47,7 @@ describe("who may do what", () => {
     const calls: [string, "get" | "post"][] = [
       ["/api/admin/orders", "get"], [`/api/admin/orders/${id}`, "get"], [`/api/admin/orders/${id}/status`, "post"],
       [`/api/admin/payments/${id}/refunded`, "post"], ["/api/admin/stock", "get"], ["/api/admin/stock/1", "post"], ["/api/admin/anything", "get"],
+      ["/api/admin/events", "get"], ["/api/admin/events/1/retry", "post"],
     ];
     for (const [path, method] of calls) {
       await api[method](path).set("Origin", testConfig.WEB_ORIGIN).expect(401);

@@ -23,6 +23,8 @@ export interface Order {
   createdAt: Date;
   /** Until when the stock is held for an unpaid order. */
   expiresAt: Date | null;
+  /** Comes a few seconds after the payment, because a worker writes it. */
+  receiptNumber: number | null;
 }
 
 export interface Contact {
@@ -143,6 +145,7 @@ async function findByKey(db: Db, userId: number, key: string, requestHash: Buffe
 export const ORDER_COLUMNS = `
   o.id, o.number, o.status, o.total_minor AS "totalMinor", o.currency, o.created_at AS "createdAt",
   CASE WHEN o.status = 'pending_payment' THEN o.expires_at END AS "expiresAt",
+  (SELECT r.number FROM receipts r WHERE r.order_id = o.id) AS "receiptNumber",
   json_build_object('name', o.contact_name, 'phone', o.contact_phone,
                     'subCity', o.sub_city, 'addressLine', o.address_line) AS contact,
   (SELECT json_agg(json_build_object(

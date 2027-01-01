@@ -81,6 +81,8 @@ describe("metrics", () => {
     expect(text).toMatch(/http_request_duration_seconds_count\{method="GET",route="\/api\/products\/:slug",status="200"\} 1/);
     expect(text).toContain('route="unknown",status="404"');
     expect(text).toContain("shop_refunds_due 0");
+    expect(text).toContain("shop_events_dead 0");
+    expect(text).toContain("shop_events_late_seconds 0");
     expect(text).toContain('database_connections{state="waiting"} 0');
   });
 
